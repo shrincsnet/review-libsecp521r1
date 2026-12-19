@@ -174,6 +174,15 @@ int secp521r1_silentpayments_sender_create_outputs(
     int ret, sum_is_zero;
 
     VERIFY_CHECK(ctx != NULL);
+    /* Clear every provided output first, so the documented zeroing on error
+     * also holds for the early illegal-argument returns below. */
+    if (generated_outputs != NULL) {
+        for (i = 0; i < n_recipients; i++) {
+            if (generated_outputs[i] != NULL) {
+                memset(generated_outputs[i], 0, sizeof(*generated_outputs[i]));
+            }
+        }
+    }
     ARG_CHECK(p521_ecmult_gen_context_is_built(&ctx->ecmult_gen_ctx));
     ARG_CHECK(generated_outputs != NULL);
     ARG_CHECK(recipients != NULL);
