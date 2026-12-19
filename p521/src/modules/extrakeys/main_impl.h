@@ -64,9 +64,14 @@ int secp521r1_keypair_create(const secp521r1_context *ctx, secp521r1_keypair *ke
 int secp521r1_keypair_sec(const secp521r1_context *ctx, unsigned char *seckey66, const secp521r1_keypair *keypair) {
     VERIFY_CHECK(ctx != NULL);
     ARG_CHECK(seckey66 != NULL);
-    memset(seckey66, 0, 66);
+    if (keypair == NULL) {
+        /* Only clear the output on failure so an output that aliases the
+         * keypair secret is never erased before it is read. */
+        memset(seckey66, 0, 66);
+    }
     ARG_CHECK(keypair != NULL);
-    memcpy(seckey66, &keypair->data[0], 66);
+    /* memmove: seckey66 may overlap keypair->data. */
+    memmove(seckey66, &keypair->data[0], 66);
     return 1;
 }
 

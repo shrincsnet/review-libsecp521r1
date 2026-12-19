@@ -20,6 +20,8 @@ SECP521R1_API SECP521R1_WARN_UNUSED_RESULT int secp521r1_keypair_create(
     const unsigned char *seckey66
 ) SECP521R1_ARG_NONNULL(1) SECP521R1_ARG_NONNULL(2) SECP521R1_ARG_NONNULL(3);
 
+/* Copy the 66-byte secret key out of a keypair. seckey66 may alias or overlap
+ * the secret part of the keypair; the secret is preserved in that case. */
 SECP521R1_API SECP521R1_WARN_UNUSED_RESULT int secp521r1_keypair_sec(
     const secp521r1_context *ctx,
     unsigned char *seckey66,
