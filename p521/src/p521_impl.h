@@ -329,17 +329,24 @@ int secp521r1_ec_pubkey_serialize(const secp521r1_context *ctx, unsigned char *o
 int secp521r1_ec_pubkey_cmp(const secp521r1_context *ctx, const secp521r1_pubkey *pubkey0, const secp521r1_pubkey *pubkey1) {
     unsigned char out[2][66];
     const secp521r1_pubkey *pk[2];
+    int ok[2];
     int i;
 
     VERIFY_CHECK(ctx != NULL);
     pk[0] = pubkey0; pk[1] = pubkey1;
     for (i = 0; i < 2; i++) {
         size_t out_size = sizeof(out[i]);
-        if (!secp521r1_ec_pubkey_serialize(ctx, out[i], &out_size, pk[i], SECP521R1_EC_PACKED)) {
-            /* Zero failed serialization to preserve strict weak ordering even if
-             * a custom illegal_callback returns instead of aborting. */
+        ok[i] = secp521r1_ec_pubkey_serialize(ctx, out[i], &out_size, pk[i], SECP521R1_EC_PACKED);
+        if (!ok[i]) {
+            /* Zero failed serialization to keep a strict weak ordering even if
+             * a custom illegal_callback returns instead of aborting. The zero
+             * buffer is also the valid packed encoding of (0, y_even), so the
+             * validity flags are compared first to keep the two apart. */
             memset(out[i], 0, sizeof(out[i]));
         }
+    }
+    if (ok[0] != ok[1]) {
+        return ok[0] ? 1 : -1;
     }
     return memcmp(out[0], out[1], sizeof(out[0]));
 }
