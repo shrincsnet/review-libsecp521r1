@@ -4,6 +4,7 @@
  * file COPYING or https://www.opensource.org/licenses/mit-license.php.*
  ***********************************************************************/
 
+#include <inttypes.h>
 #include <stdio.h>
 #include <stdlib.h>
 
@@ -29,7 +30,7 @@ static void print_fe32(FILE *fp, const p521_fe_storage *f) {
 #endif
     fprintf(fp, "P521_FE_STORAGE_CONST(");
     for (i = 16; i >= 0; i--) {
-        fprintf(fp, "%s0x%xU", (i == 16) ? "" : ",", (unsigned int)w[i]);
+        fprintf(fp, "%s0x%" PRIx32 "U", (i == 16) ? "" : ",", w[i]);
     }
     fprintf(fp, ")");
 }
@@ -38,9 +39,9 @@ int main(int argc, char **argv) {
     const char *out_path = (argc > 1) ? argv[1] : "src/precomputed_ecmult_gen.c";
     FILE *fp;
     int b, p;
-    p521_ge_storage table[COMB_BLOCKS][COMB_POINTS];
+    p521_ge_storage table[COMB_BLOCKS * COMB_POINTS];
 
-    p521_ecmult_gen_compute_table(&table[0][0], &p521_ge_const_g, COMB_BLOCKS, COMB_TEETH, COMB_SPACING);
+    p521_ecmult_gen_compute_table(table, &p521_ge_const_g, COMB_BLOCKS, COMB_TEETH, COMB_SPACING);
 
     fp = fopen(out_path, "w");
     if (fp == NULL) {
@@ -59,9 +60,9 @@ int main(int argc, char **argv) {
         fprintf(fp, "    {\n");
         for (p = 0; p < COMB_POINTS; p++) {
             fprintf(fp, "        {");
-            print_fe32(fp, &table[b][p].x);
+            print_fe32(fp, &table[b * COMB_POINTS + p].x);
             fprintf(fp, ",");
-            print_fe32(fp, &table[b][p].y);
+            print_fe32(fp, &table[b * COMB_POINTS + p].y);
             fprintf(fp, "}%s\n", (p + 1 < COMB_POINTS) ? "," : "");
         }
         fprintf(fp, "    }%s\n", (b + 1 < COMB_BLOCKS) ? "," : "");
