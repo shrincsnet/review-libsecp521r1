@@ -7,6 +7,9 @@
 #include <stdio.h>
 #include <stdlib.h>
 
+/* Allow generating a table for comb parameters other than the checked-in ones. */
+#define P521_PRECOMPUTE_ECMULT_GEN 1
+
 #include "assumptions.h"
 #include "util.h"
 #include "field_impl.h"

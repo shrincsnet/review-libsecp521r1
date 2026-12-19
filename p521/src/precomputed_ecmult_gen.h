@@ -32,6 +32,13 @@ SECP256K1_LOCAL_VAR p521_ge_storage p521_ecmult_gen_prec_table[COMB_BLOCKS][COMB
 #  ifndef COMB_TEETH
 #    define COMB_TEETH 6
 #  endif
+/* The checked-in table (precomputed_ecmult_gen.c) was generated for 11 blocks and 6 teeth.
+ * Using other values with it would silently read the table with the wrong layout and
+ * give wrong results, so refuse to build. The table generator defines
+ * P521_PRECOMPUTE_ECMULT_GEN to be able to produce a table for other parameters. */
+#  if !defined(P521_PRECOMPUTE_ECMULT_GEN) && (COMB_BLOCKS != 11 || COMB_TEETH != 6)
+#    error "COMB_BLOCKS and COMB_TEETH must be 11 and 6 to match the checked-in precomputed_ecmult_gen.c; regenerate the table to use other values"
+#  endif
 /* Total comb bit capacity must be >= 521 bits.
  * Default: 11 * 6 * 8 = 528 bits (352 points, ~50 KB, 7 doublings + 88 CT adds). */
 #  define COMB_RANGE ((P521_SC_BITS + COMB_BLOCKS * COMB_TEETH - 1) / (COMB_BLOCKS * COMB_TEETH))
