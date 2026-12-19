@@ -10,6 +10,7 @@
  * illegal-argument callback verification suite. */
 
 #include <stdio.h>
+#include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -64,6 +65,152 @@ static void hex_to_bytes(unsigned char *out, const char *hex, size_t len) {
         }
         out[i] = (unsigned char)v;
     }
+}
+
+/* Stand-alone SHAKE256 reference used only to build expected digests for the
+ * zero-length frame known-answer test below. */
+static uint64_t kat_rol64(uint64_t x, unsigned int s) {
+    return (x << s) | (x >> (64U - s));
+}
+
+static void kat_keccak_f1600(uint64_t st[25]) {
+    static const uint64_t rc[24] = {
+        0x0000000000000001ULL, 0x0000000000008082ULL, 0x800000000000808aULL, 0x8000000080008000ULL,
+        0x000000000000808bULL, 0x0000000080000001ULL, 0x8000000080008081ULL, 0x8000000000008009ULL,
+        0x000000000000008aULL, 0x0000000000000088ULL, 0x0000000080008009ULL, 0x000000008000000aULL,
+        0x000000008000808bULL, 0x800000000000008bULL, 0x8000000000008089ULL, 0x8000000000008003ULL,
+        0x8000000000008002ULL, 0x8000000000000080ULL, 0x000000000000800aULL, 0x800000008000000aULL,
+        0x8000000080008081ULL, 0x8000000000008080ULL, 0x0000000080000001ULL, 0x8000000080008008ULL
+    };
+    static const unsigned char rot[24] = {
+        1,  3,  6,  10, 15, 21, 28, 36, 45, 55, 2,  14,
+        27, 41, 56, 8,  25, 43, 62, 18, 39, 61, 20, 44
+    };
+    static const unsigned char piln[24] = {
+        10, 7,  11, 17, 18, 3, 5,  16, 8,  21, 24, 4,
+        15, 23, 19, 13, 12, 2, 20, 14, 22, 9,  6,  1
+    };
+    int round, i, j;
+    uint64_t bc[5], t;
+
+    for (round = 0; round < 24; round++) {
+        for (i = 0; i < 5; i++) {
+            bc[i] = st[i] ^ st[i + 5] ^ st[i + 10] ^ st[i + 15] ^ st[i + 20];
+        }
+        for (i = 0; i < 5; i++) {
+            t = bc[(i + 4) % 5] ^ kat_rol64(bc[(i + 1) % 5], 1);
+            for (j = 0; j < 25; j += 5) {
+                st[j + i] ^= t;
+            }
+        }
+        t = st[1];
+        for (i = 0; i < 24; i++) {
+            j = (int)piln[i];
+            bc[0] = st[j];
+            st[j] = kat_rol64(t, (unsigned int)rot[i]);
+            t = bc[0];
+        }
+        for (j = 0; j < 25; j += 5) {
+            for (i = 0; i < 5; i++) bc[i] = st[j + i];
+            for (i = 0; i < 5; i++) {
+                st[j + i] ^= (~bc[(i + 1) % 5]) & bc[(i + 2) % 5];
+            }
+        }
+        st[0] ^= rc[round];
+    }
+}
+
+static void kat_shake256(unsigned char *out, size_t outlen, const unsigned char *in, size_t inlen) {
+    uint64_t s[25];
+    size_t i, pos = 0;
+    memset(s, 0, sizeof(s));
+    for (i = 0; i < inlen; i++) {
+        s[pos >> 3] ^= ((uint64_t)in[i]) << ((pos & 7U) << 3);
+        pos++;
+        if (pos == 136) {
+            kat_keccak_f1600(s);
+            pos = 0;
+        }
+    }
+    s[pos >> 3] ^= ((uint64_t)0x1fU) << ((pos & 7U) << 3);
+    s[16] ^= ((uint64_t)0x80U) << 56;
+    kat_keccak_f1600(s);
+    pos = 0;
+    for (i = 0; i < outlen; i++) {
+        if (pos == 136) {
+            kat_keccak_f1600(s);
+            pos = 0;
+        }
+        out[i] = (unsigned char)((s[pos >> 3] >> ((pos & 7U) << 3)) & 0xffU);
+        pos++;
+    }
+}
+
+/* Writes F(d) = U64_BE(len) || d, or nothing when emit == 0. Returns bytes written. */
+static size_t kat_frame(unsigned char *p, const unsigned char *d, size_t len, int emit) {
+    int i;
+    if (!emit) return 0;
+    for (i = 0; i < 8; i++) {
+        p[i] = (unsigned char)(((uint64_t)len) >> (56 - 8 * i));
+    }
+    if (len > 0) memcpy(p + 8, d, len);
+    return 8 + len;
+}
+
+static void kat_expected(unsigned char *out, size_t outlen, const unsigned char *tag, size_t taglen,
+                         const unsigned char *msg, size_t msglen, int emit_tag, int emit_msg) {
+    unsigned char buf[128];
+    size_t n = 0;
+    int i;
+    n += kat_frame(buf + n, (const unsigned char *)"libp521/v4", 10, 1);
+    n += kat_frame(buf + n, (const unsigned char *)"SHAKE256", 8, 1);
+    n += kat_frame(buf + n, tag, taglen, emit_tag);
+    for (i = 0; i < 8; i++) {
+        buf[n + (size_t)i] = (unsigned char)(((uint64_t)outlen) >> (56 - 8 * i));
+    }
+    n += 8;
+    n += kat_frame(buf + n, msg, msglen, emit_msg);
+    kat_shake256(out, outlen, buf, n);
+}
+
+/* Zero-length frames: eight zero bytes, distinct from an omitted frame, and
+ * independent of whether the zero-length pointer is NULL. */
+static void test_zero_length_frames(const secp521r1_context *ctx) {
+    const unsigned char dummy[1] = { 0x5a };
+    const unsigned char t[1] = { 't' };
+    const unsigned char m[1] = { 'm' };
+    unsigned char frame[16], api_null[32], api_ptr[32], ref[32], ref_omit[32];
+    size_t i;
+    int c;
+
+    memset(frame, 0xff, sizeof(frame));
+    CHECK(kat_frame(frame, NULL, 0, 1) == 8);
+    for (i = 0; i < 8; i++) CHECK(frame[i] == 0);
+    CHECK(frame[8] == 0xff);
+
+    for (c = 0; c < 4; c++) {
+        int te = c & 1;
+        int me = c >> 1;
+        size_t taglen = te ? 0 : 1;
+        size_t msglen = me ? 0 : 1;
+
+        CHECK(secp521r1_tagged_shake256(ctx, api_null, 32, te ? NULL : t, taglen, me ? NULL : m, msglen) == 1);
+        CHECK(secp521r1_tagged_shake256(ctx, api_ptr, 32, te ? dummy : t, taglen, me ? dummy : m, msglen) == 1);
+        kat_expected(ref, 32, t, taglen, m, msglen, 1, 1);
+        CHECK(memcmp(api_null, ref, 32) == 0);
+        CHECK(memcmp(api_ptr, ref, 32) == 0);
+        CHECK(memcmp(api_null, api_ptr, 32) == 0);
+
+        if (te) {
+            kat_expected(ref_omit, 32, t, taglen, m, msglen, 0, 1);
+            CHECK(memcmp(api_null, ref_omit, 32) != 0);
+        }
+        if (me) {
+            kat_expected(ref_omit, 32, t, taglen, m, msglen, 1, 0);
+            CHECK(memcmp(api_null, ref_omit, 32) != 0);
+        }
+    }
+    printf("  Zero-length libp521/v4 frame known-answer checks PASSED.\n");
 }
 
 /* 1. Wycheproof P-521 ECDSA SHA-512 (all 542 vectors). */
@@ -458,6 +605,7 @@ static void test_roasbeef_vectors(const secp521r1_context *ctx) {
             CHECK(memcmp(extracted, adap_sk, 66) == 0);
         }
     }
+    test_zero_length_frames(ctx);
     printf("  Roasbeef libp521/v4 packed66 (all 57 vectors: HD, Schnorr, Adaptor, MuSig2 x4) PASSED.\n");
 }
 
