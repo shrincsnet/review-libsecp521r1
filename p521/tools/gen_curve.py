@@ -345,7 +345,12 @@ def emit_mul64():
     out.append("    r[5] = t5; r[6] = t6; r[7] = t7; r[8] = t8;")
     out.append("}")
     out.append("#endif /* SECP256K1_INT128_NATIVE */")
-    return "\n".join(out)
+    body = "\n".join(out)
+    tail = "    r[5] = t5; r[6] = t6; r[7] = t7; r[8] = t8;\n"
+    clear = "".join(
+        f"    secp256k1_memclear_explicit(&t{i}, sizeof(t{i}));\n" for i in range(9)
+    )
+    return body.replace(tail, tail + clear)
 
 
 def emit_mul32():
@@ -430,7 +435,10 @@ def emit_mul32():
         "    }",
         "}",
     ]
-    return "\n".join(out)
+    body = "\n".join(out)
+    tail = "        r[k] = t[k];\n    }\n"
+    clear = "    secp256k1_memclear_explicit(t, sizeof(t));\n"
+    return body.replace(tail, tail + clear)
 
 
 def main():
