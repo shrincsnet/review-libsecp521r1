@@ -76,6 +76,12 @@ static const secp521r1_context p521_context_static_ = {
 };
 const secp521r1_context *const secp521r1_context_static = &p521_context_static_;
 
+/* A context is proper if its ecmult_gen part has been built. This rejects the
+ * static context as well as zeroed, destroyed or byte-copied contexts. */
+static int p521_context_is_proper(const secp521r1_context *ctx) {
+    return p521_ecmult_gen_context_is_built(&ctx->ecmult_gen_ctx);
+}
+
 /* Check that the compiler does not miscompile memcmp (upstream GCC bug 95189).
  * GCC 9.2..9.5, 10.1, 10.2 at -O2/-O3 may stop comparing at the first zero
  * byte of a constant array. */
@@ -135,7 +141,7 @@ size_t secp521r1_context_preallocated_size(unsigned int flags) {
 
 size_t secp521r1_context_preallocated_clone_size(const secp521r1_context *ctx) {
     VERIFY_CHECK(ctx != NULL);
-    ARG_CHECK(ctx != secp521r1_context_static);
+    ARG_CHECK(p521_context_is_proper(ctx));
     return sizeof(secp521r1_context);
 }
 
@@ -187,7 +193,7 @@ secp521r1_context *secp521r1_context_create(unsigned int flags) {
 secp521r1_context *secp521r1_context_preallocated_clone(const secp521r1_context *ctx, void *prealloc) {
     secp521r1_context *ret;
     VERIFY_CHECK(ctx != NULL);
-    ARG_CHECK(ctx != secp521r1_context_static);
+    ARG_CHECK(p521_context_is_proper(ctx));
     ARG_CHECK(prealloc != NULL);
     ret = (secp521r1_context *)prealloc;
     *ret = *ctx;
@@ -198,7 +204,7 @@ secp521r1_context *secp521r1_context_clone(const secp521r1_context *ctx) {
     secp521r1_context *ret;
     size_t prealloc_size;
     VERIFY_CHECK(ctx != NULL);
-    ARG_CHECK(ctx != secp521r1_context_static);
+    ARG_CHECK(p521_context_is_proper(ctx));
     prealloc_size = secp521r1_context_preallocated_clone_size(ctx);
     ret = (secp521r1_context *)checked_malloc(&ctx->error_callback, prealloc_size);
     ret = secp521r1_context_preallocated_clone(ctx, ret);
@@ -206,14 +212,14 @@ secp521r1_context *secp521r1_context_clone(const secp521r1_context *ctx) {
 }
 
 void secp521r1_context_preallocated_destroy(secp521r1_context *ctx) {
-    ARG_CHECK_VOID(ctx != secp521r1_context_static);
+    ARG_CHECK_VOID(ctx == NULL || p521_context_is_proper(ctx));
     if (ctx != NULL) {
         p521_ecmult_gen_context_clear(&ctx->ecmult_gen_ctx);
     }
 }
 
 void secp521r1_context_destroy(secp521r1_context *ctx) {
-    ARG_CHECK_VOID(ctx != secp521r1_context_static);
+    ARG_CHECK_VOID(ctx == NULL || p521_context_is_proper(ctx));
     if (ctx != NULL) {
         secp521r1_context_preallocated_destroy(ctx);
         free(ctx);
@@ -750,10 +756,8 @@ int secp521r1_ec_pubkey_tweak_mul(const secp521r1_context *ctx, secp521r1_pubkey
 
 int secp521r1_context_randomize(secp521r1_context *ctx, const unsigned char *seed32) {
     VERIFY_CHECK(ctx != NULL);
-    ARG_CHECK(ctx != secp521r1_context_static);
-    if (p521_ecmult_gen_context_is_built(&ctx->ecmult_gen_ctx)) {
-        p521_ecmult_gen_blind(&ctx->ecmult_gen_ctx, seed32);
-    }
+    ARG_CHECK(p521_context_is_proper(ctx));
+    p521_ecmult_gen_blind(&ctx->ecmult_gen_ctx, seed32);
     return 1;
 }
 
