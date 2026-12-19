@@ -34,9 +34,9 @@ static void print_fe32(FILE *fp, const p521_fe_storage *f) {
     fprintf(fp, ")");
 }
 
-static void print_table(FILE *fp, const char *name, const p521_ge_storage *table, int size) {
-    int i;
-    fprintf(fp, "const p521_ge_storage %s[%d] = {\n", name, size);
+static void print_table(FILE *fp, const char *name, const p521_ge_storage *table, size_t size) {
+    size_t i;
+    fprintf(fp, "const p521_ge_storage %s[%lu] = {\n", name, (unsigned long)size);
     for (i = 0; i < size; i++) {
         fprintf(fp, "    {");
         print_fe32(fp, &table[i].x);
@@ -50,7 +50,7 @@ static void print_table(FILE *fp, const char *name, const p521_ge_storage *table
 int main(int argc, char **argv) {
     const char *out_path = (argc > 1) ? argv[1] : "src/precomputed_ecmult.c";
     FILE *fp;
-    int table_size = (int)ECMULT_TABLE_SIZE(WINDOW_G);
+    size_t table_size = (size_t)ECMULT_TABLE_SIZE(WINDOW_G);
     p521_ge_storage *pre_g;
     p521_ge_storage *pre_g_261;
 
