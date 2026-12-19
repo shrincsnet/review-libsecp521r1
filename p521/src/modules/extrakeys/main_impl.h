@@ -87,6 +87,7 @@ int secp521r1_keypair_tweak_add(const secp521r1_context *ctx, secp521r1_keypair 
 
     VERIFY_CHECK(ctx != NULL);
     ARG_CHECK(keypair != NULL);
+    ARG_CHECK(p521_ecmult_gen_context_is_built(&ctx->ecmult_gen_ctx));
     ARG_CHECK(tweak66 != NULL);
 
     ret = secp521r1_keypair_load(ctx, &sk, &pk, keypair);
@@ -97,7 +98,7 @@ int secp521r1_keypair_tweak_add(const secp521r1_context *ctx, secp521r1_keypair 
         return 0;
     }
     ret = secp521r1_ec_seckey_tweak_add_helper(&sk, tweak66);
-    if (p521_ecmult_gen_context_is_built(&ctx->ecmult_gen_ctx)) {
+    {
         /* Constant-time in both sk and tweak66 via ecmult_gen on tweaked secret. */
         p521_gej pj;
         p521_scalar_cmov(&sk, &p521_scalar_one, !ret);
@@ -109,16 +110,6 @@ int secp521r1_keypair_tweak_add(const secp521r1_context *ctx, secp521r1_keypair 
         memcpy(&keypair->data[66], &pub.data[0], 132);
         secp256k1_memczero(keypair->data, sizeof(keypair->data), !ret);
         secp521r1_declassify(ctx, &ret, sizeof(ret));
-    } else {
-        secp521r1_declassify(ctx, &ret, sizeof(ret));
-        if (ret) {
-            ret = secp521r1_ec_pubkey_tweak_add_helper(&pk, tweak66);
-        }
-        if (ret) {
-            p521_scalar_get_b66(&keypair->data[0], &sk);
-            secp521r1_pubkey_save(&pub, &pk);
-            memcpy(&keypair->data[66], &pub.data[0], 132);
-        }
     }
     p521_scalar_clear(&sk);
     p521_ge_clear(&pk);

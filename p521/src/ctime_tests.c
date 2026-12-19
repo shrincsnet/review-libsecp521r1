@@ -196,6 +196,17 @@ static void run_api_ctime_tests(secp521r1_context *ctx) {
         SECP256K1_CHECKMEM_DEFINE(tweak, 66);
     }
 
+    /* 2b. ec_pubkey_tweak_mul with a secret tweak (only the result is declassified). */
+    {
+        secp521r1_pubkey pk_mul = pk;
+        SECP256K1_CHECKMEM_UNDEFINE(tweak, sizeof(tweak));
+        ret = secp521r1_ec_pubkey_tweak_mul(ctx, &pk_mul, tweak);
+        SECP256K1_CHECKMEM_DEFINE(&ret, sizeof(ret));
+        SECP256K1_CHECKMEM_DEFINE(&pk_mul, sizeof(pk_mul));
+        SECP256K1_CHECKMEM_DEFINE(tweak, sizeof(tweak));
+        CHECK(ret == 1);
+    }
+
     /* 3. ecdsa_sign & ecdsa_sign_recoverable (constant time in seckey) */
     SECP256K1_CHECKMEM_UNDEFINE(key, sizeof(key));
     ret = secp521r1_ecdsa_sign(ctx, &sig, msg64, key, NULL, NULL);

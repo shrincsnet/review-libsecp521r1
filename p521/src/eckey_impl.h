@@ -129,9 +129,7 @@ static int p521_eckey_privkey_tweak_mul(p521_scalar *key, const p521_scalar *twe
 
 static int p521_eckey_pubkey_tweak_mul(p521_ge *key, const p521_scalar *tweak) {
     p521_gej pt;
-    if (p521_scalar_is_zero(tweak)) {
-        return 0;
-    }
+    /* The caller is responsible for ensuring tweak is nonzero (in constant time). */
     p521_ecmult_const(&pt, key, tweak);
     p521_ge_set_gej(key, &pt);
     p521_gej_clear(&pt);

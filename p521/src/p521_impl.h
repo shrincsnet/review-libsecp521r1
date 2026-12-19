@@ -730,19 +730,22 @@ int secp521r1_ec_pubkey_tweak_mul(const secp521r1_context *ctx, secp521r1_pubkey
     p521_scalar factor;
     int ret = 0;
     int overflow = 0;
+    int valid;
     VERIFY_CHECK(ctx != NULL);
     ARG_CHECK(pubkey != NULL);
     ARG_CHECK(tweak66 != NULL);
 
     p521_scalar_set_b66(&factor, tweak66, &overflow);
-    ret = !overflow && secp521r1_pubkey_load(ctx, &p, pubkey);
+    ret = secp521r1_pubkey_load(ctx, &p, pubkey);
     memset(pubkey, 0, sizeof(*pubkey));
+    valid = (int)(!overflow) & (int)(!p521_scalar_is_zero(&factor));
+    /* Replace an invalid tweak by 1 so the multiplication below is uniform. */
+    p521_scalar_cmov(&factor, &p521_scalar_one, !valid);
     if (ret) {
-        if (p521_eckey_pubkey_tweak_mul(&p, &factor)) {
-            secp521r1_pubkey_save(pubkey, &p);
-        } else {
-            ret = 0;
-        }
+        (void)p521_eckey_pubkey_tweak_mul(&p, &factor);
+        secp521r1_pubkey_save(pubkey, &p);
+        secp256k1_memczero(pubkey, sizeof(*pubkey), !valid);
+        ret = valid;
     }
     p521_scalar_clear(&factor);
     return ret;
