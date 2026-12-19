@@ -33,6 +33,7 @@ static void p521_fe_mul_inner(uint32_t *r, const uint32_t *a, const uint32_t *b)
     for (k = 0; k < 21; k++) {
         r[k] = t[k];
     }
+    secp256k1_memclear_explicit(t, sizeof(t));
 }
 
 static void p521_fe_sqr_inner(uint32_t *r, const uint32_t *a) {
@@ -80,6 +81,7 @@ static void p521_fe_sqr_inner(uint32_t *r, const uint32_t *a) {
     for (k = 0; k < 21; k++) {
         r[k] = t[k];
     }
+    secp256k1_memclear_explicit(t, sizeof(t));
 }
 #else
 /* Invariant: at contractual max input magnitude 8 (limbs <= 16*M, top <= 16*MTOP),
@@ -118,6 +120,15 @@ static SECP256K1_INLINE void p521_fe_mul_inner(uint64_t *r, const uint64_t *a, c
     c += t0; t0 = (uint64_t)c & M; t1 += (uint64_t)(c >> 58);
     r[0] = t0; r[1] = t1; r[2] = t2; r[3] = t3; r[4] = t4;
     r[5] = t5; r[6] = t6; r[7] = t7; r[8] = t8;
+    secp256k1_memclear_explicit(&t0, sizeof(t0));
+    secp256k1_memclear_explicit(&t1, sizeof(t1));
+    secp256k1_memclear_explicit(&t2, sizeof(t2));
+    secp256k1_memclear_explicit(&t3, sizeof(t3));
+    secp256k1_memclear_explicit(&t4, sizeof(t4));
+    secp256k1_memclear_explicit(&t5, sizeof(t5));
+    secp256k1_memclear_explicit(&t6, sizeof(t6));
+    secp256k1_memclear_explicit(&t7, sizeof(t7));
+    secp256k1_memclear_explicit(&t8, sizeof(t8));
 }
 
 static SECP256K1_INLINE void p521_fe_sqr_inner(uint64_t *r, const uint64_t *a) {
@@ -152,6 +163,15 @@ static SECP256K1_INLINE void p521_fe_sqr_inner(uint64_t *r, const uint64_t *a) {
     c += t0; t0 = (uint64_t)c & M; t1 += (uint64_t)(c >> 58);
     r[0] = t0; r[1] = t1; r[2] = t2; r[3] = t3; r[4] = t4;
     r[5] = t5; r[6] = t6; r[7] = t7; r[8] = t8;
+    secp256k1_memclear_explicit(&t0, sizeof(t0));
+    secp256k1_memclear_explicit(&t1, sizeof(t1));
+    secp256k1_memclear_explicit(&t2, sizeof(t2));
+    secp256k1_memclear_explicit(&t3, sizeof(t3));
+    secp256k1_memclear_explicit(&t4, sizeof(t4));
+    secp256k1_memclear_explicit(&t5, sizeof(t5));
+    secp256k1_memclear_explicit(&t6, sizeof(t6));
+    secp256k1_memclear_explicit(&t7, sizeof(t7));
+    secp256k1_memclear_explicit(&t8, sizeof(t8));
 }
 #else /* SECP256K1_INT128_STRUCT */
 static SECP256K1_INLINE void p521_fe_mul_inner(uint64_t *r, const uint64_t *a, const uint64_t *b) {
@@ -260,6 +280,15 @@ static SECP256K1_INLINE void p521_fe_mul_inner(uint64_t *r, const uint64_t *a, c
     secp256k1_u128_rshift(&c, 58); t1 += secp256k1_u128_to_u64(&c);
     r[0] = t0; r[1] = t1; r[2] = t2; r[3] = t3; r[4] = t4;
     r[5] = t5; r[6] = t6; r[7] = t7; r[8] = t8;
+    secp256k1_memclear_explicit(&t0, sizeof(t0));
+    secp256k1_memclear_explicit(&t1, sizeof(t1));
+    secp256k1_memclear_explicit(&t2, sizeof(t2));
+    secp256k1_memclear_explicit(&t3, sizeof(t3));
+    secp256k1_memclear_explicit(&t4, sizeof(t4));
+    secp256k1_memclear_explicit(&t5, sizeof(t5));
+    secp256k1_memclear_explicit(&t6, sizeof(t6));
+    secp256k1_memclear_explicit(&t7, sizeof(t7));
+    secp256k1_memclear_explicit(&t8, sizeof(t8));
 }
 
 static SECP256K1_INLINE void p521_fe_sqr_inner(uint64_t *r, const uint64_t *a) {
@@ -332,6 +361,15 @@ static SECP256K1_INLINE void p521_fe_sqr_inner(uint64_t *r, const uint64_t *a) {
     secp256k1_u128_rshift(&c, 58); t1 += secp256k1_u128_to_u64(&c);
     r[0] = t0; r[1] = t1; r[2] = t2; r[3] = t3; r[4] = t4;
     r[5] = t5; r[6] = t6; r[7] = t7; r[8] = t8;
+    secp256k1_memclear_explicit(&t0, sizeof(t0));
+    secp256k1_memclear_explicit(&t1, sizeof(t1));
+    secp256k1_memclear_explicit(&t2, sizeof(t2));
+    secp256k1_memclear_explicit(&t3, sizeof(t3));
+    secp256k1_memclear_explicit(&t4, sizeof(t4));
+    secp256k1_memclear_explicit(&t5, sizeof(t5));
+    secp256k1_memclear_explicit(&t6, sizeof(t6));
+    secp256k1_memclear_explicit(&t7, sizeof(t7));
+    secp256k1_memclear_explicit(&t8, sizeof(t8));
 }
 #endif /* SECP256K1_INT128_NATIVE */
 #endif
