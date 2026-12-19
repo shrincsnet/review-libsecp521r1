@@ -250,6 +250,7 @@ int secp521r1_adaptor_preverify(const secp521r1_context *ctx, const unsigned cha
 
 int secp521r1_adaptor_adapt(const secp521r1_context *ctx, unsigned char *sig132, const unsigned char *presig132, const unsigned char *adaptor_secret66) {
     p521_scalar z, t, s;
+    p521_ge R;
     int overflow = 0;
     int valid;
 
@@ -258,6 +259,11 @@ int secp521r1_adaptor_adapt(const secp521r1_context *ctx, unsigned char *sig132,
     ARG_CHECK(presig132 != NULL);
     ARG_CHECK(adaptor_secret66 != NULL);
 
+    /* The nonce commitment must be a well-formed packed point, as in preverify/verify. */
+    if (!p521_eckey_pubkey_parse_packed(&R, presig132)) {
+        memset(sig132, 0, 132);
+        return 0;
+    }
     p521_scalar_set_b66(&z, presig132 + 66, &overflow);
     valid = (int)(!overflow) & p521_scalar_set_b66_seckey(&t, adaptor_secret66);
     /* Note: in Schnorr (BIP 340 / libp521/v4), 0 <= s < n (including s == 0) is valid. */
@@ -275,7 +281,7 @@ int secp521r1_adaptor_adapt(const secp521r1_context *ctx, unsigned char *sig132,
 
 int secp521r1_adaptor_extract(const secp521r1_context *ctx, unsigned char *adaptor_secret66, const unsigned char *sig132, const unsigned char *presig132, const secp521r1_pubkey *adaptor_point) {
     p521_scalar s, z, t;
-    p521_ge T;
+    p521_ge T, R;
     int ov1 = 0, ov2 = 0;
     int ok, r_eq;
     unsigned char diff = 0;
@@ -283,12 +289,14 @@ int secp521r1_adaptor_extract(const secp521r1_context *ctx, unsigned char *adapt
 
     VERIFY_CHECK(ctx != NULL);
     ARG_CHECK(adaptor_secret66 != NULL);
-    memset(adaptor_secret66, 0, 66);
     ARG_CHECK(sig132 != NULL);
     ARG_CHECK(presig132 != NULL);
+    /* The output may alias sig132 + 66 or presig132 + 66, so it must not be
+     * written until all inputs have been read and validated. */
     if (adaptor_point != NULL) {
         ARG_CHECK(p521_ecmult_gen_context_is_built(&ctx->ecmult_gen_ctx));
         if (!secp521r1_pubkey_load(ctx, &T, adaptor_point)) {
+            memset(adaptor_secret66, 0, 66);
             return 0;
         }
     }
@@ -300,6 +308,11 @@ int secp521r1_adaptor_extract(const secp521r1_context *ctx, unsigned char *adapt
     r_eq = (diff == 0);
     secp521r1_declassify(ctx, &r_eq, sizeof(r_eq));
     if (!r_eq) {
+        memset(adaptor_secret66, 0, 66);
+        return 0;
+    }
+    if (!p521_eckey_pubkey_parse_packed(&R, presig132)) {
+        memset(adaptor_secret66, 0, 66);
         return 0;
     }
     p521_scalar_set_b66(&s, sig132 + 66, &ov1);
