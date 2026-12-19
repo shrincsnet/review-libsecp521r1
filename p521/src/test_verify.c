@@ -218,6 +218,38 @@ static void test_roasbeef_vectors(const secp521r1_context *ctx) {
         CHECK(memcmp(out146 + 80, p521_rv_shake_normalPub, 66) == 0);
         /* Hardened public derivation MUST fail */
         CHECK(secp521r1_hd_derive_pub(ctx, &np_from_pub, &hp, (unsigned int)SECP521R1_HD_HARDENED_BIT) == 0);
+
+        /* Boundary child indices: 0 and 0x7fffffff are normal, 0x80000000 and 0xffffffff are hardened. */
+        {
+            static const unsigned int bidx[4] = {0x00000000U, 0x7fffffffU, 0x80000000U, 0xffffffffU};
+            unsigned char bser[4][146];
+            int bi, bj;
+            for (bi = 0; bi < 4; bi++) {
+                secp521r1_hd_xpriv bc, bc2;
+                secp521r1_hd_xpub bcp, bcp_pub;
+                unsigned char s1[146], s2[146];
+                CHECK(secp521r1_hd_derive_priv(ctx, &bc, &m, bidx[bi]) == 1);
+                CHECK(secp521r1_hd_derive_priv(ctx, &bc2, &m, bidx[bi]) == 1);
+                CHECK(memcmp(&bc, &bc2, sizeof(bc)) == 0);
+                CHECK(secp521r1_hd_xpriv_serialize(ctx, bser[bi], &bc) == 1);
+                CHECK(secp521r1_hd_xpub_from_xpriv(ctx, &bcp, &bc) == 1);
+                if (bi < 2) {
+                    /* Normal index: public derivation must match private derivation. */
+                    CHECK(secp521r1_hd_derive_pub(ctx, &bcp_pub, &mp, bidx[bi]) == 1);
+                    CHECK(secp521r1_hd_xpub_serialize(ctx, s1, &bcp) == 1);
+                    CHECK(secp521r1_hd_xpub_serialize(ctx, s2, &bcp_pub) == 1);
+                    CHECK(memcmp(s1, s2, 146) == 0);
+                } else {
+                    /* Hardened index: public derivation must be rejected. */
+                    CHECK(secp521r1_hd_derive_pub(ctx, &bcp_pub, &mp, bidx[bi]) == 0);
+                }
+            }
+            for (bi = 0; bi < 4; bi++) {
+                for (bj = bi + 1; bj < 4; bj++) {
+                    CHECK(memcmp(bser[bi], bser[bj], 146) != 0);
+                }
+            }
+        }
     }
 
     /* 3b. Schnorr (shake256.txt) & Adaptor (adaptor.txt) */
@@ -271,6 +303,23 @@ static void test_roasbeef_vectors(const secp521r1_context *ctx) {
         CHECK(secp521r1_schnorrsig_verify(ctx, sig132, (const unsigned char *)"libp521", 7, &pk3) == 1);
         CHECK(secp521r1_adaptor_extract(ctx, extracted, sig132, presig132, &tp_odd) == 1);
         CHECK(memcmp(extracted, p521_rv_adaptor_odd_secret, 66) == 0);
+
+        /* Adaptor with an even-y adaptor point (secret = 1, so T = G, y is even). */
+        {
+            unsigned char sk1[66];
+            secp521r1_pubkey tp_g;
+            set_small_be66(sk1, 1);
+            CHECK(secp521r1_ec_pubkey_create(ctx, &tp_g, sk1) == 1);
+            outlen = 66;
+            CHECK(secp521r1_ec_pubkey_serialize(ctx, pk66, &outlen, &tp_g, SECP521R1_EC_PACKED) == 1);
+            CHECK((pk66[0] & 0x80) == 0);
+            CHECK(secp521r1_adaptor_presign(ctx, presig132, (const unsigned char *)"libp521", 7, &kp3, &tp_g, aux32) == 1);
+            CHECK(secp521r1_adaptor_preverify(ctx, presig132, (const unsigned char *)"libp521", 7, &pk3, &tp_g) == 1);
+            CHECK(secp521r1_adaptor_adapt(ctx, sig132, presig132, sk1) == 1);
+            CHECK(secp521r1_schnorrsig_verify(ctx, sig132, (const unsigned char *)"libp521", 7, &pk3) == 1);
+            CHECK(secp521r1_adaptor_extract(ctx, extracted, sig132, presig132, &tp_g) == 1);
+            CHECK(memcmp(extracted, sk1, 66) == 0);
+        }
     }
 
     /* 3c. MuSig2 all 4 Roasbeef transcripts (shake256, session, preprocess, tweaked) */
