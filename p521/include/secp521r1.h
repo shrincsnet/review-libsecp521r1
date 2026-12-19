@@ -151,6 +151,12 @@ SECP521R1_API void secp521r1_context_set_illegal_callback(
     const void *data
 ) SECP521R1_ARG_NONNULL(1);
 
+/* Set the callback invoked on an internal error.
+ *
+ * WARNING: the callback reports an internal failure (for example, a failed
+ * self test or an allocation failure). Callers must not rely on continued
+ * execution or on a usable result if the callback returns; the library may
+ * behave unpredictably afterwards. The default callback aborts the program. */
 SECP521R1_API void secp521r1_context_set_error_callback(
     secp521r1_context *ctx,
     void (*fun)(const char *message, void *data),

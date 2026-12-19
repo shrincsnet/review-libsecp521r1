@@ -33,3 +33,8 @@ with top 7 bits masked (`h[0] &= 0x01`) and strict rejection if `0` or `>= n`
   is explicitly declassified before `eckey_pubkey_tweak_add` (variable-time `ecmult`)
   because matching outputs are already branched on by the scanner; deployments that
   require hiding `t_k` from a local timing observer should treat scanning as sensitive.
+  The sender path is affected too: `secp521r1_silentpayments_sender_create_outputs`
+  also passes `t_k` to `p521_eckey_pubkey_tweak_add`, which reaches the
+  variable-time `p521_fe_normalize_var`. On the sender side `t_k` is not public, so
+  deployments that need to hide it from a local timing observer should treat output
+  creation as sensitive as well.
