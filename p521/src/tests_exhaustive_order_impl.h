@@ -376,7 +376,7 @@ int main(void) {
 
     /* Populate runtime precomputed tables for the small-order generator. */
     p521_ecmult_compute_two_tables(p521_pre_g, p521_pre_g_261, WINDOW_G, &p521_ge_const_g);
-    p521_ecmult_gen_compute_table(&p521_ecmult_gen_prec_table[0][0], &p521_ge_const_g, COMB_BLOCKS, COMB_TEETH, COMB_SPACING);
+    p521_ecmult_gen_compute_table((p521_ge_storage *)&p521_ecmult_gen_prec_table, &p521_ge_const_g, COMB_BLOCKS, COMB_TEETH, COMB_SPACING);
 
     ctx = secp521r1_context_create(SECP521R1_CONTEXT_NONE);
     CHECK_EX(ctx != NULL, "ctx create", 0);

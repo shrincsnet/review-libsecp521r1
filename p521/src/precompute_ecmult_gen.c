@@ -40,7 +40,9 @@ int main(int argc, char **argv) {
     int b, p;
     p521_ge_storage table[COMB_BLOCKS][COMB_POINTS];
 
-    p521_ecmult_gen_compute_table(&table[0][0], &p521_ge_const_g, COMB_BLOCKS, COMB_TEETH, COMB_SPACING);
+    /* The generator fills the table as one flat run of entries, so hand it the
+     * address of the whole array rather than &table[0][0]. */
+    p521_ecmult_gen_compute_table((p521_ge_storage *)&table, &p521_ge_const_g, COMB_BLOCKS, COMB_TEETH, COMB_SPACING);
 
     fp = fopen(out_path, "w");
     if (fp == NULL) {
