@@ -79,17 +79,29 @@ int secp521r1_hd_master(const secp521r1_context *ctx, secp521r1_hd_xpriv *xpriv,
 }
 
 static int p521_hd_validate_xpriv(const secp521r1_hd_xpriv *xpriv, p521_scalar *d) {
+    /* Branchless: xpriv may hold secret-tainted bytes, so avoid memcmp and early returns. */
+    unsigned char diff = 0, fp = 0, zero_mask;
+    unsigned int depth = xpriv->data[7], depth_nz, hdr_ok;
+    p521_scalar zero;
+    int i, ok;
+
     p521_scalar_clear(d);
-    if (memcmp(xpriv->data, p521_hd_header_priv, 7) != 0) {
-        return 0;
+    p521_scalar_clear(&zero);
+    for (i = 0; i < 7; i++) {
+        diff |= (unsigned char)(xpriv->data[i] ^ p521_hd_header_priv[i]);
     }
-    if (xpriv->data[7] == 0) {
-        static const unsigned char z8[8] = { 0 };
-        if (memcmp(xpriv->data + 8, z8, 8) != 0) {
-            return 0;
-        }
+    for (i = 8; i < 16; i++) {
+        fp |= xpriv->data[i];
     }
-    return p521_scalar_set_b66_seckey(d, xpriv->data + 80);
+    depth_nz = (depth | (0u - depth)) >> 31; /* 1 if depth != 0 */
+    zero_mask = (unsigned char)(0u - (1u ^ depth_nz)); /* 0xff iff depth == 0 */
+    diff |= (unsigned char)(fp & zero_mask);
+    hdr_ok = (((unsigned int)diff) - 1u) >> 31; /* 1 iff diff == 0 */
+
+    ok = p521_scalar_set_b66_seckey(d, xpriv->data + 80);
+    ok &= (int)hdr_ok;
+    p521_scalar_cmov(d, &zero, !ok);
+    return ok;
 }
 
 static int p521_hd_validate_xpub(const secp521r1_hd_xpub *xpub, p521_ge *pk) {

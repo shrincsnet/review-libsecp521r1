@@ -304,6 +304,57 @@ static void run_api_ctime_tests(secp521r1_context *ctx) {
         ret = secp521r1_hd_derive_priv(ctx, &ch, &m, (unsigned int)SECP521R1_HD_HARDENED_BIT | 7U);
         SECP256K1_CHECKMEM_DEFINE(&ret, sizeof(ret));
         CHECK(ret == 1);
+
+        /* Tainted xpriv / serialized input through validation paths. */
+        {
+            unsigned char ser[146], hd_sk[66];
+            secp521r1_hd_xpriv parsed, bad;
+            secp521r1_hd_xpub tmp_pub;
+
+            SECP256K1_CHECKMEM_UNDEFINE(&m, sizeof(m));
+            ret = secp521r1_hd_xpriv_serialize(ctx, ser, &m);
+            SECP256K1_CHECKMEM_DEFINE(&ret, sizeof(ret));
+            SECP256K1_CHECKMEM_DEFINE(ser, sizeof(ser));
+            CHECK(ret == 1);
+
+            ret = secp521r1_hd_xpriv_seckey(ctx, hd_sk, &m);
+            SECP256K1_CHECKMEM_DEFINE(&ret, sizeof(ret));
+            SECP256K1_CHECKMEM_DEFINE(hd_sk, sizeof(hd_sk));
+            CHECK(ret == 1);
+
+            ret = secp521r1_hd_xpub_from_xpriv(ctx, &tmp_pub, &m);
+            SECP256K1_CHECKMEM_DEFINE(&ret, sizeof(ret));
+            SECP256K1_CHECKMEM_DEFINE(&tmp_pub, sizeof(tmp_pub));
+            CHECK(ret == 1);
+            SECP256K1_CHECKMEM_DEFINE(&m, sizeof(m));
+
+            SECP256K1_CHECKMEM_UNDEFINE(ser, sizeof(ser));
+            ret = secp521r1_hd_xpriv_parse(ctx, &parsed, ser);
+            SECP256K1_CHECKMEM_DEFINE(&ret, sizeof(ret));
+            SECP256K1_CHECKMEM_DEFINE(&parsed, sizeof(parsed));
+            SECP256K1_CHECKMEM_DEFINE(ser, sizeof(ser));
+            CHECK(ret == 1);
+
+            /* Bad header byte. */
+            memcpy(ser + 0, m.data, 146);
+            ser[0] ^= 1;
+            SECP256K1_CHECKMEM_UNDEFINE(ser, sizeof(ser));
+            ret = secp521r1_hd_xpriv_parse(ctx, &parsed, ser);
+            SECP256K1_CHECKMEM_DEFINE(&ret, sizeof(ret));
+            SECP256K1_CHECKMEM_DEFINE(&parsed, sizeof(parsed));
+            SECP256K1_CHECKMEM_DEFINE(ser, sizeof(ser));
+            CHECK(ret == 0);
+
+            /* Depth 0 with non-zero parent fingerprint. */
+            bad = m;
+            bad.data[8] = 1;
+            SECP256K1_CHECKMEM_UNDEFINE(&bad, sizeof(bad));
+            ret = secp521r1_hd_xpriv_seckey(ctx, hd_sk, &bad);
+            SECP256K1_CHECKMEM_DEFINE(&ret, sizeof(ret));
+            SECP256K1_CHECKMEM_DEFINE(hd_sk, sizeof(hd_sk));
+            SECP256K1_CHECKMEM_DEFINE(&bad, sizeof(bad));
+            CHECK(ret == 0);
+        }
     }
 
     /* 7. MuSig2 nonce_gen + partial_sign */
