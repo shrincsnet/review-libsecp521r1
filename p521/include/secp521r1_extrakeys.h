@@ -32,7 +32,9 @@ SECP521R1_API SECP521R1_WARN_UNUSED_RESULT int secp521r1_keypair_pub(
     const secp521r1_keypair *keypair
 ) SECP521R1_ARG_NONNULL(1) SECP521R1_ARG_NONNULL(2) SECP521R1_ARG_NONNULL(3);
 
-/* Additive tweak of a full (x, y) keypair: (d, P) -> (d + tweak, P + tweak*G). */
+/* Additive tweak of a full (x, y) keypair: (d, P) -> (d + tweak, P + tweak*G).
+ * The tweak is treated as secret, so a context with a built generator table is
+ * required. secp521r1_context_static is NOT allowed here. */
 SECP521R1_API SECP521R1_WARN_UNUSED_RESULT int secp521r1_keypair_tweak_add(
     const secp521r1_context *ctx,
     secp521r1_keypair *keypair,
