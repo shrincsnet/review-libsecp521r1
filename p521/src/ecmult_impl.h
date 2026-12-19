@@ -165,6 +165,7 @@ static int fn_name(elem_t *wnaf, int len, const p521_scalar *a, int w) { \
         bit += now; \
     } \
     VERIFY_CHECK(carry == 0); \
+    p521_scalar_clear(&s); \
     return last_set_bit + 1; \
 }
 
@@ -224,6 +225,8 @@ static void p521_ecmult(p521_gej *r, const p521_gej *a, const p521_scalar *na, c
             if (bits_ng0 > bits) bits = bits_ng0;
             if (bits_ng1 > bits) bits = bits_ng1;
             use_split_g = 1;
+            p521_scalar_clear(&w0);
+            p521_scalar_clear(&w1);
         } else
 #endif
         {
@@ -254,6 +257,9 @@ static void p521_ecmult(p521_gej *r, const p521_gej *a, const p521_scalar *na, c
             p521_gej_add_ge_var(r, r, &tmpa, NULL);
         }
     }
+
+    secp256k1_memclear_explicit(wnaf_ng_buf, sizeof(wnaf_ng_buf));
+    secp256k1_memclear_explicit(wnaf_na, sizeof(wnaf_na));
 }
 
 /* Affine Co-Z doubling-with-update for a = -3 (3M + 3S):

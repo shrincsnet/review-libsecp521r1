@@ -121,6 +121,8 @@ SECP256K1_INLINE static void p521_ge_impl_set_gej(p521_ge *r, p521_gej *a) {
     p521_fe_set_int(&a->z, 1);
     r->x = a->x;
     r->y = a->y;
+    p521_fe_clear(&z2);
+    p521_fe_clear(&z3);
 }
 static void p521_ge_set_gej(p521_ge *r, p521_gej *a) {
     P521_GEJ_VERIFY(a);
@@ -496,6 +498,13 @@ SECP256K1_INLINE static void p521_gej_impl_double(p521_gej *r, const p521_gej *a
     p521_fe_mul(&r->y, &l, &t1);                     /* r->y = L*(beta - X3) (1) */
     p521_fe_sqr(&t2, &gamma);                        /* t2 = Y1^4 (1) */
     p521_fe_sub(&r->y, &r->y, &t2, 1);               /* r->y = L*(beta - X3) - Y1^4 (3) */
+
+    p521_fe_clear(&delta);
+    p521_fe_clear(&gamma);
+    p521_fe_clear(&beta);
+    p521_fe_clear(&l);
+    p521_fe_clear(&t1);
+    p521_fe_clear(&t2);
 }
 SECP256K1_INLINE static void p521_gej_double(p521_gej *r, const p521_gej *a) {
     P521_GEJ_VERIFY(a);
@@ -802,6 +811,22 @@ SECP256K1_INLINE static void p521_gej_impl_add_ge(p521_gej *r, const p521_gej *a
     p521_fe_cmov(&r->z, &p521_fe_one, a->infinity);
 
     r->infinity = p521_fe_normalizes_to_zero(&r->z);
+
+    p521_fe_clear(&zz);
+    p521_fe_clear(&z4);
+    p521_fe_clear(&u1);
+    p521_fe_clear(&u2);
+    p521_fe_clear(&s1);
+    p521_fe_clear(&s2);
+    p521_fe_clear(&t);
+    p521_fe_clear(&tt);
+    p521_fe_clear(&m);
+    p521_fe_clear(&n);
+    p521_fe_clear(&q);
+    p521_fe_clear(&rr);
+    p521_fe_clear(&m_alt);
+    p521_fe_clear(&rr_alt);
+    secp256k1_memclear_explicit(&degenerate, sizeof(degenerate));
 }
 static void p521_gej_add_ge(p521_gej *r, const p521_gej *a, const p521_ge *b) {
     P521_GEJ_VERIFY(a); P521_GE_VERIFY(b);
@@ -817,6 +842,7 @@ SECP256K1_INLINE static void p521_gej_impl_rescale(p521_gej *r, const p521_fe *s
     p521_fe_mul(&r->y, &r->y, &zz);
     p521_fe_mul(&r->y, &r->y, s);
     p521_fe_mul(&r->z, &r->z, s);
+    p521_fe_clear(&zz);
 }
 static void p521_gej_rescale(p521_gej *r, const p521_fe *s) {
     P521_GEJ_VERIFY(r); P521_FE_VERIFY(s);
