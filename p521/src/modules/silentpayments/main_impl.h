@@ -557,9 +557,9 @@ int secp521r1_silentpayments_recipient_scan_outputs(
     ARG_CHECK(scan_key66 != NULL);
     ARG_CHECK(prevouts_summary != NULL);
     ARG_CHECK(unlabeled_spend_pubkey != NULL);
-    if (label_context != NULL) {
-        ARG_CHECK(label_lookup != NULL);
-    }
+    /* label_lookup and label_context are independently optional. When
+     * label_lookup is NULL, no label scanning is done and label_context is
+     * ignored. */
     if (n_tx_outputs == 0) {
         return 0;
     }
