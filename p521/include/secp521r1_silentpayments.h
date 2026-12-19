@@ -61,7 +61,8 @@ typedef struct secp521r1_silentpayments_recipient {
  *  Args:                ctx: pointer to a context object
  *                            (not secp521r1_context_static).
  *  Out:   generated_outputs: array of pointers to secp521r1_pubkey, one per
- *                            recipient (zeroed on error).
+ *                            recipient (every non-NULL entry is zeroed on
+ *                            error, including illegal arguments).
  *  In:           recipients: array of pointers to recipients (temporarily
  *                            reordered during execution and restored before
  *                            returning).
@@ -219,6 +220,10 @@ typedef struct secp521r1_silentpayments_found_output {
  *  In:      tx_outputs:             array of pointers to n_tx_outputs transaction
  *                                   output public keys (may be NULL if n_tx_outputs == 0).
  *           n_tx_outputs:           number of transaction outputs in tx_outputs.
+ *                                   At least one output is required for the scan
+ *                                   to succeed: with zero outputs and otherwise
+ *                                   valid arguments, *n_found_outputs is set to
+ *                                   0 and the function returns 0.
  *           scan_key66:             66-byte recipient scan secret key.
  *           prevouts_summary:       untrusted prevouts summary from the sender/tx.
  *           unlabeled_spend_pubkey: recipient's unlabeled spend public key.
