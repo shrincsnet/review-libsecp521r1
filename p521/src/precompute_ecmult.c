@@ -58,6 +58,8 @@ int main(int argc, char **argv) {
     pre_g_261 = (p521_ge_storage *)malloc((size_t)table_size * sizeof(*pre_g_261));
     if (pre_g == NULL || pre_g_261 == NULL) {
         fprintf(stderr, "out of memory\n");
+        free(pre_g);
+        free(pre_g_261);
         return 1;
     }
 
