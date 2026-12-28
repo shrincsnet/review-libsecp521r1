@@ -26,47 +26,35 @@ static const uint64_t p521_sc_nc[5] = P521_SC_NC; /* 2^521 - n */
 static const uint64_t p521_sc_half_n[9] = P521_SC_HALF_N;
 
 /* Constant-time 64-bit add with carry-in (0 or 1): *sum = a + b + cin, *cout in {0, 1}.
- * Uses 32-bit halves when native 128-bit integers are unavailable so 32-bit compilers
- * (e.g. i686-gcc) never lower 64-bit '<' carry tests into secret-dependent branches. */
+ * The carry is read from the top bit of a bitwise expression on the operands and the
+ * sum, so no comparison operator is applied to secret values and compilers have no
+ * compare-and-branch pattern to lower on any target. */
 static SECP256K1_INLINE void p521_u64_addc(uint64_t *sum, uint64_t *cout, uint64_t a, uint64_t b, uint64_t cin) {
-#if defined(SECP256K1_WIDEMUL_INT128) && defined(SECP256K1_INT128_NATIVE)
-    secp256k1_uint128 t = (secp256k1_uint128)a + b + cin;
-    *sum = (uint64_t)t;
-    *cout = (uint64_t)(t >> 64);
-#else
-    uint64_t lo = (a & 0xffffffffULL) + (b & 0xffffffffULL) + cin;
-    uint64_t hi = (a >> 32) + (b >> 32) + (lo >> 32);
-    *sum = (lo & 0xffffffffULL) | (hi << 32);
-    *cout = hi >> 32;
-#endif
+    uint64_t s = a + b + cin;
+    VERIFY_CHECK(cin == 0 || cin == 1);
+    *cout = ((a & b) | ((a | b) & ~s)) >> 63;
+    *sum = s;
+    VERIFY_CHECK(*cout == (uint64_t)((s < a) | ((s == a) & cin)));
 }
 
 /* Constant-time 64-bit 3-way add: *sum = a + b + c (arbitrary c), *cout in {0, 1, 2}. */
 static SECP256K1_INLINE void p521_u64_add3(uint64_t *sum, uint64_t *cout, uint64_t a, uint64_t b, uint64_t c) {
-#if defined(SECP256K1_WIDEMUL_INT128) && defined(SECP256K1_INT128_NATIVE)
-    secp256k1_uint128 t = (secp256k1_uint128)a + b + c;
-    *sum = (uint64_t)t;
-    *cout = (uint64_t)(t >> 64);
-#else
-    uint64_t lo = (a & 0xffffffffULL) + (b & 0xffffffffULL) + (c & 0xffffffffULL);
-    uint64_t hi = (a >> 32) + (b >> 32) + (c >> 32) + (lo >> 32);
-    *sum = (lo & 0xffffffffULL) | (hi << 32);
-    *cout = hi >> 32;
-#endif
+    uint64_t s1 = a + b;
+    uint64_t c1 = ((a & b) | ((a | b) & ~s1)) >> 63;
+    uint64_t s2 = s1 + c;
+    uint64_t c2 = ((s1 & c) | ((s1 | c) & ~s2)) >> 63;
+    *sum = s2;
+    *cout = c1 + c2;
+    VERIFY_CHECK(*cout <= 2);
 }
 
 /* Constant-time 64-bit subtract with borrow-in (0 or 1): *diff = a - b - bin, *bout in {0, 1}. */
 static SECP256K1_INLINE void p521_u64_subb(uint64_t *diff, uint64_t *bout, uint64_t a, uint64_t b, uint64_t bin) {
-#if defined(SECP256K1_WIDEMUL_INT128) && defined(SECP256K1_INT128_NATIVE)
-    secp256k1_uint128 t = (secp256k1_uint128)a - b - bin;
-    *diff = (uint64_t)t;
-    *bout = (uint64_t)(t >> 127);
-#else
-    uint64_t lo = (a & 0xffffffffULL) - (b & 0xffffffffULL) - bin;
-    uint64_t hi = (a >> 32) - (b >> 32) - (lo >> 63);
-    *diff = (lo & 0xffffffffULL) | (hi << 32);
-    *bout = hi >> 63;
-#endif
+    uint64_t d = a - b - bin;
+    VERIFY_CHECK(bin == 0 || bin == 1);
+    *bout = ((~a & b) | (~(a ^ b) & d)) >> 63;
+    *diff = d;
+    VERIFY_CHECK(*bout == (uint64_t)((a < b) | ((a == b) & bin)));
 }
 
 /* Constant-time check: returns 1 iff a >= n (9 x 64-bit words). */
