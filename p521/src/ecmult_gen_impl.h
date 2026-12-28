@@ -52,6 +52,7 @@ static void p521_ecmult_gen(const p521_ecmult_gen_context *ecmult_gen_ctx, p521_
     p521_scalar d;
     uint32_t recoded[(COMB_BITS + 31) >> 5];
     int first = 1, i;
+    uint32_t bits = 0;
 
     VERIFY_CHECK(ecmult_gen_ctx != NULL);
     P521_SCALAR_VERIFY(gn);
@@ -70,7 +71,8 @@ static void p521_ecmult_gen(const p521_ecmult_gen_context *ecmult_gen_ctx, p521_
         uint32_t block;
         uint32_t bit_pos = comb_off;
         for (block = 0; block < COMB_BLOCKS; ++block) {
-            uint32_t bits = 0, sign, abs, index, tooth;
+            uint32_t sign, abs, index, tooth;
+            bits = 0;
             for (tooth = 0; tooth < COMB_TEETH; ++tooth) {
                 uint32_t bitdata = secp256k1_rotr32(recoded[bit_pos >> 5], bit_pos & 0x1f);
                 uint32_t volatile vmask = ~(1U << tooth);
@@ -107,6 +109,7 @@ static void p521_ecmult_gen(const p521_ecmult_gen_context *ecmult_gen_ctx, p521_
 
     secp256k1_memclear_explicit(recoded, sizeof(recoded));
     secp256k1_memclear_explicit(&adds, sizeof(adds));
+    secp256k1_memclear_explicit(&bits, sizeof(bits));
     p521_ge_clear(&add);
     p521_fe_clear(&neg);
 }
