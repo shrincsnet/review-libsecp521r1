@@ -870,6 +870,8 @@ static void p521_ge_to_bytes(unsigned char *buf, const p521_ge *a) {
     p521_fe_normalize(&y);
     p521_fe_get_bytes(buf, &x);
     p521_fe_get_bytes(buf + P521_FE_BYTES, &y);
+    p521_fe_clear(&x);
+    p521_fe_clear(&y);
 }
 
 /* Deserialize canonical big-endian (x, y) coordinates. Returns 1 on valid
