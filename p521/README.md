@@ -68,7 +68,11 @@ All 10 public C89/C++ headers live in `p521/include/`:
   [doc/safegcd_p521.md](doc/safegcd_p521.md)),
   constant-time scalar arithmetic, Brier–Joye unified $a = -3$ group addition,
   blinded signed-digit `11×6×8` comb (`ecmult_gen`), and Hamburg 5-bit signed-digit
-  `ecmult_const`, verified under Valgrind `ctime_tests`.
+  `ecmult_const`, verified under Valgrind `ctime_tests`. The scalar carry and borrow helpers
+  (`p521_u64_addc`, `p521_u64_add3`, `p521_u64_subb`) use pure bitwise masks on
+  64-bit values, with no comparisons on secret limbs and no native-int128 or
+  32-bit-half special cases, so compilers have no compare-and-branch pattern to
+  lower on targets such as OpenRISC, AVR, MSP430, SPARC V8, RISC-V and s390x.
 - **Zero floating-point / strict C89:** Compiles cleanly with `-std=c89
   -pedantic-errors -mgeneral-regs-only -Wall -Wextra -Werror`.
 - **Explicit stack scrubbing:** Secret temporaries and one-shot MuSig2
