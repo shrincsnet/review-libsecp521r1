@@ -12,6 +12,8 @@
 #include "ecmult_const.h"
 #include "ecmult_impl.h"
 
+#include <limits.h>
+
 /* Constant-time signed-digit fixed-window multiplication (Hamburg 2012):
  * For group size g, l = groups * g >= bitlen(n):
  *   s = (q + (2^l - 1)) / 2 (mod n)
@@ -38,6 +40,18 @@
 #define P521_CONST_BITS (P521_CONST_GROUPS * P521_CONST_GROUP_SIZE)
 #define P521_CONST_TABLE_SIZE (1 << (P521_CONST_GROUP_SIZE - 1))
 
+/* Returns 1 if a == b, else 0, without a comparison the compiler could turn
+ * into a branch. Both inputs must be small (< 2^(width-1)); here they are
+ * below P521_CONST_TABLE_SIZE. The XOR goes through a volatile object so the
+ * optimizer cannot see it is only compared with zero. */
+static int p521_ecmult_const_index_eq(unsigned int a, unsigned int b) {
+    volatile unsigned int vdiff = a ^ b;
+    unsigned int diff = vdiff;
+    /* diff == 0: diff - 1 wraps to all ones, top bit set.
+     * 0 < diff < 2^(width-1): diff - 1 has the top bit clear. */
+    return (int)((diff - 1U) >> (sizeof(unsigned int) * CHAR_BIT - 1));
+}
+
 static void p521_ecmult_const_table_get(p521_ge *r, const p521_ge *pre, unsigned int bits) {
     unsigned int m;
     volatile unsigned int negative = (bits >> (P521_CONST_GROUP_SIZE - 1)) ^ 1U;
@@ -49,8 +63,9 @@ static void p521_ecmult_const_table_get(p521_ge *r, const p521_ge *pre, unsigned
 
     p521_ge_set_xy(r, &pre[0].x, &pre[0].y);
     for (m = 1; m < (unsigned int)P521_CONST_TABLE_SIZE; m++) {
-        p521_fe_cmov(&r->x, &pre[m].x, (int)(m == index));
-        p521_fe_cmov(&r->y, &pre[m].y, (int)(m == index));
+        int eq = p521_ecmult_const_index_eq(m, index);
+        p521_fe_cmov(&r->x, &pre[m].x, eq);
+        p521_fe_cmov(&r->y, &pre[m].y, eq);
     }
     p521_fe_negate(&neg_y, &r->y, 1);
     p521_fe_cmov(&r->y, &neg_y, (int)negative);
