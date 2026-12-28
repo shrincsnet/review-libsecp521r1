@@ -69,6 +69,19 @@ static SECP256K1_INLINE void p521_u64_subb(uint64_t *diff, uint64_t *bout, uint6
 #endif
 }
 
+/* Expand the low bit of 'bit' into an all-ones (bit == 1) or all-zero (bit == 0)
+ * 64-bit mask using only shifts and ORs: no comparisons, no multi-word negation,
+ * so 16-bit and 32-bit compilers have no carry/compare to lower into a branch. */
+static SECP256K1_INLINE uint64_t p521_sc_mask64(uint32_t bit) {
+    uint32_t m = bit & 1U;
+    m |= m << 1;
+    m |= m << 2;
+    m |= m << 4;
+    m |= m << 8;
+    m |= m << 16;
+    return ((uint64_t)m << 32) | (uint64_t)m;
+}
+
 /* Constant-time check: returns 1 iff a >= n (9 x 64-bit words). */
 static int p521_sc_gte_n(const uint64_t *a) {
     uint64_t borrow = 0;
@@ -88,8 +101,8 @@ static void p521_scalar_verify(const p521_scalar *r) {
 
 /* Constant-time conditional subtraction of n: if cond == 1, r = a - n; else r = a. */
 static void p521_sc_csub_n(uint64_t *r, const uint64_t *a, int cond) {
-    volatile int vcond = cond;
-    uint64_t mask = -(uint64_t)vcond;
+    volatile uint32_t vcond = (uint32_t)cond;
+    uint64_t mask = p521_sc_mask64(vcond);
     uint64_t borrow = 0;
     int i;
     VERIFY_CHECK(cond == 0 || cond == 1);
@@ -208,14 +221,13 @@ static void p521_scalar_set_b66_wide(p521_scalar *r, const unsigned char *bin) {
 
 static void p521_scalar_set_b66(p521_scalar *r, const unsigned char *bin, int *overflow) {
     uint64_t w[9];
-    uint64_t hi;
     int ov, i;
     for (i = 0; i < 8; i++) {
         w[i] = secp256k1_read_be64(bin + 2 + 8 * (7 - i));
     }
     w[8] = ((uint64_t)bin[0] << 8) | (uint64_t)bin[1];
-    hi = w[8] >> 9;
-    ov = (int)(hi != 0) | p521_sc_gte_n(w);
+    /* w[8] is unmasked here, so any bit above 2^521 already makes w >= n. */
+    ov = p521_sc_gte_n(w);
     if (overflow != NULL) {
         *overflow = ov;
     }
@@ -226,8 +238,12 @@ static void p521_scalar_set_b66(p521_scalar *r, const unsigned char *bin, int *o
 static int p521_scalar_set_b66_seckey(p521_scalar *r, const unsigned char *bin) {
     int overflow = 0;
     int valid;
+    volatile int vov;
+    volatile int viz;
     p521_scalar_set_b66(r, bin, &overflow);
-    valid = (int)(!overflow) & (int)(!p521_scalar_is_zero(r));
+    vov = overflow;
+    viz = p521_scalar_is_zero(r);
+    valid = (vov ^ 1) & (viz ^ 1);
     p521_scalar_cmov(r, &p521_scalar_zero, !valid);
     return valid;
 }
@@ -486,11 +502,13 @@ static void p521_scalar_inverse_var(p521_scalar *r, const p521_scalar *x) {
 static int p521_scalar_is_zero(const p521_scalar *a) {
     uint64_t acc = 0;
     uint32_t acc32;
+    volatile uint32_t vneg;
     int i;
     P521_SCALAR_VERIFY(a);
     for (i = 0; i < 9; i++) acc |= a->d[i];
     acc32 = (uint32_t)acc | (uint32_t)(acc >> 32);
-    return acc32 == 0;
+    vneg = 0U - acc32;
+    return (int)(((acc32 | vneg) >> 31) ^ 1U);
 }
 
 static int p521_scalar_is_one(const p521_scalar *a) {
@@ -566,8 +584,8 @@ static void p521_scalar_cmov(p521_scalar *r, const p521_scalar *a, int flag) {
 }
 
 static void p521_scalar_half(p521_scalar *r, const p521_scalar *a) {
-    volatile int vodd = (int)(a->d[0] & 1ULL);
-    uint64_t mask = -(uint64_t)vodd;
+    volatile uint32_t vodd = (uint32_t)(a->d[0] & 1ULL);
+    uint64_t mask = p521_sc_mask64(vodd);
     uint64_t t[9];
     uint64_t carry = 0;
     int i;
