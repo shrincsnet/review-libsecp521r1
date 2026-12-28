@@ -186,6 +186,7 @@ static void p521_fe_impl_set_bytes_mod(p521_fe *r, const unsigned char *a) {
     uint32_t hi = (uint32_t)(a[0] >> 1);
     p521_fe32_unpack_bytes(r->n, a);
     r->n[0] += hi;
+    secp256k1_memclear_explicit(&hi, sizeof(hi));
 }
 
 static int p521_fe_impl_set_bytes_limit(p521_fe *r, const unsigned char *a) {
@@ -269,6 +270,7 @@ static SECP256K1_INLINE void p521_fe_impl_cmov(p521_fe *r, const p521_fe *a, int
     for (i = 0; i < 21; i++) {
         r->n[i] = (r->n[i] & mask0) | (a->n[i] & mask1);
     }
+    vflag = 0;
 }
 
 static void p521_fe_impl_to_storage(p521_fe_storage *r, const p521_fe *a) {
@@ -320,6 +322,7 @@ static SECP256K1_INLINE void p521_fe_storage_cmov(p521_fe_storage *r, const p521
     for (i = 0; i < 17; i++) {
         r->n[i] = (r->n[i] & mask0) | (a->n[i] & mask1);
     }
+    vflag = 0;
 }
 
 static void p521_fe_to_signed30(p521_modinv32_signed30 *r, const p521_fe *a) {

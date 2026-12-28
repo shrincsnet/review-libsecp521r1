@@ -71,8 +71,10 @@ All 10 public C89/C++ headers live in `p521/include/`:
   `ecmult_const`, verified under Valgrind `ctime_tests`.
 - **Zero floating-point / strict C89:** Compiles cleanly with `-std=c89
   -pedantic-errors -mgeneral-regs-only -Wall -Wextra -Werror`.
-- **Explicit stack scrubbing:** Secret temporaries and one-shot MuSig2
-  `secnonce` structs are wiped via `secp256k1_memclear_explicit`.
+- **Explicit stack scrubbing:** Named secret temporaries and one-shot MuSig2
+  `secnonce` structs are wiped via `secp256k1_memclear_explicit`. Copies the
+  compiler makes on its own (in registers or spill slots) are not guaranteed
+  to be cleared.
 
 ## Build, Test & Benchmark
 
