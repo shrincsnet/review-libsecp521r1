@@ -183,25 +183,35 @@ static void p521_fe32_unpack_bytes(uint32_t *d, const unsigned char *a) {
 }
 
 static void p521_fe_impl_set_bytes_mod(p521_fe *r, const unsigned char *a) {
-    uint32_t hi = (uint32_t)(a[0] >> 1);
-    p521_fe32_unpack_bytes(r->n, a);
+    unsigned char buf[66];
+    uint32_t hi;
+    int i;
+    for (i = 0; i < 66; i++) buf[i] = a[i];
+    hi = (uint32_t)(buf[0] >> 1);
+    p521_fe32_unpack_bytes(r->n, buf);
     r->n[0] += hi;
+    secp256k1_memclear_explicit(buf, sizeof(buf));
 }
 
 static int p521_fe_impl_set_bytes_limit(p521_fe *r, const unsigned char *a) {
+    unsigned char buf[66];
     uint32_t all = P521_FE_M;
     int i, overflow;
-    p521_fe32_unpack_bytes(r->n, a);
+    for (i = 0; i < 66; i++) buf[i] = a[i];
+    p521_fe32_unpack_bytes(r->n, buf);
     for (i = 0; i < 20; i++) all &= r->n[i];
-    overflow = (int)((a[0] >> 1) != 0) | ((int)(all == P521_FE_M) & (int)(r->n[20] == P521_FE_TOPM));
+    overflow = (int)((buf[0] >> 1) != 0) | ((int)(all == P521_FE_M) & (int)(r->n[20] == P521_FE_TOPM));
+    secp256k1_memclear_explicit(buf, sizeof(buf));
     return !overflow;
 }
 
 static void p521_fe_impl_get_bytes(unsigned char *r, const p521_fe *a) {
+    uint32_t n[21];
     uint64_t acc = 0;
     int bits = 0, byte_idx = 65, i;
+    for (i = 0; i < 21; i++) n[i] = a->n[i];
     for (i = 0; i < 20; i++) {
-        acc |= ((uint64_t)a->n[i]) << bits;
+        acc |= ((uint64_t)n[i]) << bits;
         bits += 25;
         while (bits >= 8) {
             r[byte_idx--] = (unsigned char)(acc & 0xffU);
@@ -209,11 +219,12 @@ static void p521_fe_impl_get_bytes(unsigned char *r, const p521_fe *a) {
             bits -= 8;
         }
     }
-    acc |= ((uint64_t)a->n[20]) << bits;
+    acc |= ((uint64_t)n[20]) << bits;
     while (byte_idx >= 0) {
         r[byte_idx--] = (unsigned char)(acc & 0xffU);
         acc >>= 8;
     }
+    secp256k1_memclear_explicit(n, sizeof(n));
 }
 
 SECP256K1_INLINE static void p521_fe_impl_negate_unchecked(p521_fe *r, const p521_fe *a, int m) {
