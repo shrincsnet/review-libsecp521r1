@@ -187,4 +187,6 @@ bench: check-tests $(B)/verify_bench $(B)/fe_bench
 clean:
 	rm -rf $(B)
 
+.DELETE_ON_ERROR:
+
 .PHONY: all check check-tests check-ctime check-exhaustive-orders check-fuzz fuzz-libfuzzer bench precompute clean FORCE
