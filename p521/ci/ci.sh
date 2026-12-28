@@ -236,6 +236,19 @@ if [ "$CTIMETESTS" = "yes" ] && [ "$CXX_MODE" = "no" ]; then
         p521_compile $P521_ALL_CFLAGS $CT_EXTRA $P521_DEFS $P521_INC src/ctime_tests.c \
             "$B/precomputed_ecmult.o" "$B/precomputed_ecmult_gen.o" -o "$B/ctime_tests${EXE}"
         $CT_EXEC "./$B/ctime_tests${EXE}"
+
+        # Also run the memory-checked tests with VERIFY enabled, so the cmov
+        # destination definedness checks (VERIFY + MSan/valgrind) really execute.
+        # Set P521_CTIME_VERIFY=no to skip this extra pass.
+        CT_VERIFY_ALREADY="no"
+        case " $CFLAGS_IN $CPPFLAGS_IN " in
+            *" -DVERIFY "*) CT_VERIFY_ALREADY="yes" ;;
+        esac
+        if [ "${P521_CTIME_VERIFY:-yes}" != "no" ] && [ "$CT_VERIFY_ALREADY" = "no" ]; then
+            p521_compile $P521_ALL_CFLAGS $CT_EXTRA -DVERIFY $P521_DEFS $P521_INC src/ctime_tests.c \
+                "$B/precomputed_ecmult.o" "$B/precomputed_ecmult_gen.o" -o "$B/ctime_tests_v${EXE}"
+            $CT_EXEC "./$B/ctime_tests_v${EXE}"
+        fi
     fi
 fi
 
