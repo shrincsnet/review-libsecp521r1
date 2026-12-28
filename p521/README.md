@@ -68,7 +68,11 @@ All 10 public C89/C++ headers live in `p521/include/`:
   [doc/safegcd_p521.md](doc/safegcd_p521.md)),
   constant-time scalar arithmetic, Brier–Joye unified $a = -3$ group addition,
   blinded signed-digit `11×6×8` comb (`ecmult_gen`), and Hamburg 5-bit signed-digit
-  `ecmult_const`, verified under Valgrind `ctime_tests`.
+  `ecmult_const`, verified under Valgrind `ctime_tests`. The table-scan
+  index comparisons in `ecmult_gen` and `ecmult_const` use an arithmetic
+  equality flag behind a volatile barrier, so targets without conditional-move
+  instructions (e.g. OpenRISC, H8/300, 32-bit PowerPC without `isel`, SPARC V8)
+  are not given a plain `==` to lower into a secret-dependent branch.
 - **Zero floating-point / strict C89:** Compiles cleanly with `-std=c89
   -pedantic-errors -mgeneral-regs-only -Wall -Wextra -Werror`.
 - **Explicit stack scrubbing:** Secret temporaries and one-shot MuSig2

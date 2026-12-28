@@ -44,6 +44,15 @@ static void p521_ecmult_gen_scalar_diff(p521_scalar *diff) {
     p521_scalar_add(diff, diff, &neghalf);
 }
 
+/* Returns 1 if a == b and 0 otherwise, without a comparison the compiler could
+ * lower to a conditional branch. The XOR is passed through a volatile so the
+ * compiler cannot recognize the zero test as an equality. */
+static SECP256K1_INLINE int p521_ecmult_gen_ct_eq(uint32_t a, uint32_t b) {
+    volatile uint32_t vd = a ^ b;
+    uint32_t d = vd;
+    return (int)((uint32_t)1 ^ ((d | ((uint32_t)0 - d)) >> 31));
+}
+
 static void p521_ecmult_gen(const p521_ecmult_gen_context *ecmult_gen_ctx, p521_gej *r, const p521_scalar *gn) {
     uint32_t comb_off;
     p521_ge add;
@@ -84,7 +93,7 @@ static void p521_ecmult_gen(const p521_ecmult_gen_context *ecmult_gen_ctx, p521_
             VERIFY_CHECK(abs < COMB_POINTS);
 
             for (index = 0; index < COMB_POINTS; ++index) {
-                p521_ge_storage_cmov(&adds, &p521_ecmult_gen_prec_table[block][index], index == abs);
+                p521_ge_storage_cmov(&adds, &p521_ecmult_gen_prec_table[block][index], p521_ecmult_gen_ct_eq(index, abs));
             }
 
             p521_ge_from_storage(&add, &adds);

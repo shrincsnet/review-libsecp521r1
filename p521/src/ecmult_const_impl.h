@@ -38,6 +38,15 @@
 #define P521_CONST_BITS (P521_CONST_GROUPS * P521_CONST_GROUP_SIZE)
 #define P521_CONST_TABLE_SIZE (1 << (P521_CONST_GROUP_SIZE - 1))
 
+/* Returns 1 if a == b and 0 otherwise, without a comparison the compiler could
+ * lower to a conditional branch. The XOR is passed through a volatile so the
+ * compiler cannot recognize the zero test as an equality. */
+static SECP256K1_INLINE int p521_ecmult_const_ct_eq(unsigned int a, unsigned int b) {
+    volatile unsigned int vd = a ^ b;
+    unsigned int d = vd;
+    return (int)(1U ^ ((d | (0U - d)) >> 31));
+}
+
 static void p521_ecmult_const_table_get(p521_ge *r, const p521_ge *pre, unsigned int bits) {
     unsigned int m;
     volatile unsigned int negative = (bits >> (P521_CONST_GROUP_SIZE - 1)) ^ 1U;
@@ -49,8 +58,9 @@ static void p521_ecmult_const_table_get(p521_ge *r, const p521_ge *pre, unsigned
 
     p521_ge_set_xy(r, &pre[0].x, &pre[0].y);
     for (m = 1; m < (unsigned int)P521_CONST_TABLE_SIZE; m++) {
-        p521_fe_cmov(&r->x, &pre[m].x, (int)(m == index));
-        p521_fe_cmov(&r->y, &pre[m].y, (int)(m == index));
+        int eq = p521_ecmult_const_ct_eq(m, index);
+        p521_fe_cmov(&r->x, &pre[m].x, eq);
+        p521_fe_cmov(&r->y, &pre[m].y, eq);
     }
     p521_fe_negate(&neg_y, &r->y, 1);
     p521_fe_cmov(&r->y, &neg_y, (int)negative);
