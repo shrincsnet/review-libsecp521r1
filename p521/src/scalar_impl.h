@@ -69,6 +69,14 @@ static SECP256K1_INLINE void p521_u64_subb(uint64_t *diff, uint64_t *bout, uint6
 #endif
 }
 
+/* Branch-free zero test: returns 1 iff x == 0, else 0. Folds to 32 bits and uses
+ * shift/mask arithmetic so no compiler needs a compare-and-branch or a 64-bit
+ * compare libcall on secret data. */
+static SECP256K1_INLINE int p521_u64_is_zero(uint64_t x) {
+    uint32_t x32 = (uint32_t)x | (uint32_t)(x >> 32);
+    return (int)(((x32 | ((uint32_t)0 - x32)) >> 31) ^ 1);
+}
+
 /* Constant-time check: returns 1 iff a >= n (9 x 64-bit words). */
 static int p521_sc_gte_n(const uint64_t *a) {
     uint64_t borrow = 0;
@@ -215,7 +223,7 @@ static void p521_scalar_set_b66(p521_scalar *r, const unsigned char *bin, int *o
     }
     w[8] = ((uint64_t)bin[0] << 8) | (uint64_t)bin[1];
     hi = w[8] >> 9;
-    ov = (int)(hi != 0) | p521_sc_gte_n(w);
+    ov = (1 ^ p521_u64_is_zero(hi)) | p521_sc_gte_n(w);
     if (overflow != NULL) {
         *overflow = ov;
     }
@@ -485,12 +493,10 @@ static void p521_scalar_inverse_var(p521_scalar *r, const p521_scalar *x) {
 
 static int p521_scalar_is_zero(const p521_scalar *a) {
     uint64_t acc = 0;
-    uint32_t acc32;
     int i;
     P521_SCALAR_VERIFY(a);
     for (i = 0; i < 9; i++) acc |= a->d[i];
-    acc32 = (uint32_t)acc | (uint32_t)(acc >> 32);
-    return acc32 == 0;
+    return p521_u64_is_zero(acc);
 }
 
 static int p521_scalar_is_one(const p521_scalar *a) {
@@ -499,7 +505,7 @@ static int p521_scalar_is_one(const p521_scalar *a) {
     P521_SCALAR_VERIFY(a);
     acc = a->d[0] ^ 1ULL;
     for (i = 1; i < 9; i++) acc |= a->d[i];
-    return acc == 0;
+    return p521_u64_is_zero(acc);
 }
 
 static int p521_scalar_is_even(const p521_scalar *a) {
@@ -521,7 +527,7 @@ static int p521_scalar_is_high(const p521_scalar *a) {
 }
 
 static void p521_scalar_negate(p521_scalar *r, const p521_scalar *a) {
-    volatile int vnonzero = !p521_scalar_is_zero(a);
+    volatile int vnonzero = 1 - p521_scalar_is_zero(a);
     uint64_t mask = -(uint64_t)vnonzero;
     uint64_t borrow = 0;
     int i;
@@ -536,11 +542,12 @@ static void p521_scalar_negate(p521_scalar *r, const p521_scalar *a) {
 
 static int p521_scalar_cond_negate(p521_scalar *r, int flag) {
     p521_scalar neg;
+    volatile int vflag = flag;
     VERIFY_CHECK(flag == 0 || flag == 1);
     p521_scalar_negate(&neg, r);
     p521_scalar_cmov(r, &neg, flag);
     p521_scalar_clear(&neg);
-    return 2 * (flag == 0) - 1;
+    return 1 - 2 * vflag;
 }
 
 static int p521_scalar_eq(const p521_scalar *a, const p521_scalar *b) {
@@ -549,7 +556,7 @@ static int p521_scalar_eq(const p521_scalar *a, const p521_scalar *b) {
     P521_SCALAR_VERIFY(a);
     P521_SCALAR_VERIFY(b);
     for (i = 0; i < 9; i++) diff |= (a->d[i] ^ b->d[i]);
-    return diff == 0;
+    return p521_u64_is_zero(diff);
 }
 
 static void p521_scalar_cmov(p521_scalar *r, const p521_scalar *a, int flag) {
