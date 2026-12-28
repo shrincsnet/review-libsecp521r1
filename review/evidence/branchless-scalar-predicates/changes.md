@@ -1,0 +1,8 @@
+# Changes and sources — Compute scalar zero/one/equality tests and sign returns without branches
+
+Several compilers (avr-gcc 7.3 and 14, or1k-gcc 13, msp430-gcc 9) lower the `== 0`, `== 1`, `2*(flag==0)-1` and `(hi != 0)` expressions in scalar_impl.h to conditional jumps or libgcc 64-bit compare calls. Rewrite these as folded-word mask arithmetic behind the existing volatile/barrier idiom so the generated code has no secret-dependent jump. This removes the branches without requiring target-specific build flags.
+
+| File | Reason | Findings |
+| --- | --- | --- |
+| `p521/src/scalar_impl.h` | Add a branch-free 64-bit zero test built from shifts and masks, and use it in is_zero, is_one, eq, negate and set_b66 instead of `== 0`, `!` and `!= 0`. | [FND-174320](https://shrincs.review/findings/FND-174320/) · [FND-289979](https://shrincs.review/findings/FND-289979/) · [FND-290134](https://shrincs.review/findings/FND-290134/) · [FND-290867](https://shrincs.review/findings/FND-290867/) · [FND-291312](https://shrincs.review/findings/FND-291312/) · [FND-294359](https://shrincs.review/findings/FND-294359/) · [FND-294350](https://shrincs.review/findings/FND-294350/) |
+| `p521/src/scalar_impl.h` | Compute the cond_negate return sign as `1 - 2 * vflag` with a volatile flag copy, avoiding a compare-and-branch on the secret flag. | [FND-174320](https://shrincs.review/findings/FND-174320/) · [FND-290134](https://shrincs.review/findings/FND-290134/) · [FND-280750](https://shrincs.review/findings/FND-280750/) · [FND-289397](https://shrincs.review/findings/FND-289397/) |

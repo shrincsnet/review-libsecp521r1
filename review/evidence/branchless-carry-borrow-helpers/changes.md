@@ -1,0 +1,8 @@
+# Changes and sources — Make carry and borrow helpers branch-free on all compilers and targets
+
+Several compilers (clang on AVR, SPARC V8, RV64, s390x and ppc64; gcc on OpenRISC and MSP430) turn the comparison-based carry or borrow extraction into conditional branches on secret scalar words. Rewrite the helpers and the 64-bit additions in the p521_mul64 fallback and p521_mul_acc with explicit mask formulas, such as the top bit of ((a&b)|((a|b)&~s)) for carries and the matching expression for borrows. Verify with disassembly or ctime checks.
+
+| File | Reason | Findings |
+| --- | --- | --- |
+| `p521/src/scalar_impl.h` | Replaced the native-int128 and 32-bit-half implementations of the add, add3 and subtract-with-borrow helpers with a single bitwise-mask version that never compares secret values; VERIFY builds cross-check each result against a plain comparison. | [FND-223755](https://shrincs.review/findings/FND-223755/) · [FND-225074](https://shrincs.review/findings/FND-225074/) · [FND-276724](https://shrincs.review/findings/FND-276724/) · [FND-278871](https://shrincs.review/findings/FND-278871/) · [FND-282117](https://shrincs.review/findings/FND-282117/) · [FND-139340](https://shrincs.review/findings/FND-139340/) · [FND-157627](https://shrincs.review/findings/FND-157627/) · [FND-158108](https://shrincs.review/findings/FND-158108/) |
+| `p521/README.md` | Documented that the scalar carry and borrow helpers are mask-based and why. | [FND-223755](https://shrincs.review/findings/FND-223755/) · [FND-276724](https://shrincs.review/findings/FND-276724/) · [FND-139340](https://shrincs.review/findings/FND-139340/) |

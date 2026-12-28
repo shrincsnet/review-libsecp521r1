@@ -1,0 +1,9 @@
+# Changes and sources — Use a branchless equality mask in the ecmult_gen and ecmult_const table scans
+
+Several compilers (or1k-elf-gcc, h8300-hms-gcc, Clang on 32-bit PowerPC, Clang on SPARC V8) lower these plain C equality checks into conditional branches on secret digits. Replace them with a shared constant-time equality helper that folds the XOR difference through a value barrier before forming the 0/1 selector. Update the README constant-time notes accordingly.
+
+| File | Reason | Findings |
+| --- | --- | --- |
+| `p521/src/ecmult_gen_impl.h` | Add a branchless, volatile-protected equality helper and use it for the `index == abs` comb table scan. | [FND-173549](https://shrincs.review/findings/FND-173549/) · [FND-173690](https://shrincs.review/findings/FND-173690/) · [FND-146451](https://shrincs.review/findings/FND-146451/) · [FND-154601](https://shrincs.review/findings/FND-154601/) |
+| `p521/src/ecmult_const_impl.h` | Use a branchless equality helper for the `m == index` scan, computed once per entry for both coordinates. | [FND-173549](https://shrincs.review/findings/FND-173549/) · [FND-173690](https://shrincs.review/findings/FND-173690/) · [FND-154601](https://shrincs.review/findings/FND-154601/) |
+| `p521/README.md` | Document that the table-scan comparisons are now branchless arithmetic flags, which matters for targets lacking conditional moves. | [FND-173549](https://shrincs.review/findings/FND-173549/) · [FND-173690](https://shrincs.review/findings/FND-173690/) · [FND-146451](https://shrincs.review/findings/FND-146451/) · [FND-154601](https://shrincs.review/findings/FND-154601/) |
