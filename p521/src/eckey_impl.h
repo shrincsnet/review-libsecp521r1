@@ -115,9 +115,11 @@ static int p521_eckey_pubkey_tweak_add(p521_ge *key, const p521_scalar *tweak) {
     p521_scalar_set_int(&one, 1);
     p521_ecmult(&pt, &pt, &one, tweak);
     if (p521_gej_is_infinity(&pt)) {
+        p521_gej_clear(&pt);
         return 0;
     }
     p521_ge_set_gej_var(key, &pt);
+    p521_gej_clear(&pt);
     return 1;
 }
 
