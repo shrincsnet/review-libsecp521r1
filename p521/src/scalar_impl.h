@@ -58,9 +58,15 @@ static SECP256K1_INLINE void p521_u64_add3(uint64_t *sum, uint64_t *cout, uint64
 /* Constant-time 64-bit subtract with borrow-in (0 or 1): *diff = a - b - bin, *bout in {0, 1}. */
 static SECP256K1_INLINE void p521_u64_subb(uint64_t *diff, uint64_t *bout, uint64_t a, uint64_t b, uint64_t bin) {
 #if defined(SECP256K1_WIDEMUL_INT128) && defined(SECP256K1_INT128_NATIVE)
-    secp256k1_uint128 t = (secp256k1_uint128)a - b - bin;
-    *diff = (uint64_t)t;
-    *bout = (uint64_t)(t >> 127);
+    /* Use plain 64-bit ops with a volatile borrow-in so compilers cannot lower
+     * the borrow computation into secret-dependent branches. */
+    volatile uint64_t bv = bin;
+    uint64_t bvl = bv;
+    uint64_t d0, d1;
+    d0 = a - b;
+    d1 = d0 - bvl;
+    *diff = d1;
+    *bout = (uint64_t)(a < b) | (uint64_t)(d0 < bvl);
 #else
     uint64_t lo = (a & 0xffffffffULL) - (b & 0xffffffffULL) - bin;
     uint64_t hi = (a >> 32) - (b >> 32) - (lo >> 63);
@@ -554,12 +560,16 @@ static int p521_scalar_eq(const p521_scalar *a, const p521_scalar *b) {
 
 static void p521_scalar_cmov(p521_scalar *r, const p521_scalar *a, int flag) {
     uint64_t mask0, mask1;
+    uint32_t m32;
     volatile int vflag = flag;
     int i;
     VERIFY_CHECK(flag == 0 || flag == 1);
     P521_SCALAR_VERIFY(a);
-    mask0 = (uint64_t)vflag + ~((uint64_t)0);
-    mask1 = ~mask0;
+    /* Broadcast a 32-bit all-ones/all-zeros mask into both halves instead of
+     * doing a 64-bit subtraction on the flag. */
+    m32 = (uint32_t)0 - (uint32_t)vflag;
+    mask1 = ((uint64_t)m32 << 32) | (uint64_t)m32;
+    mask0 = ~mask1;
     for (i = 0; i < 9; i++) {
         r->d[i] = (r->d[i] & mask0) | (a->d[i] & mask1);
     }
