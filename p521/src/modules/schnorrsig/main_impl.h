@@ -30,7 +30,7 @@ int secp521r1_schnorrsig_sign(const secp521r1_context *ctx, unsigned char *sig13
     p521_scalar sk, k, e, s;
     p521_ge pk, R;
     p521_gej Rj;
-    unsigned char pk_enc[66], r_enc[66], masked[66], nonce_buf[66];
+    unsigned char pk_enc[66], r_enc[66] = {0}, masked[66], nonce_buf[66];
     p521_shake256 st;
     int ret = 1;
 
@@ -59,6 +59,10 @@ int secp521r1_schnorrsig_sign(const secp521r1_context *ctx, unsigned char *sig13
     secp521r1_declassify(ctx, &ret, sizeof(ret));
     if (ret) {
         p521_ecmult_gen(&ctx->ecmult_gen_ctx, &Rj, &k);
+        ret = !p521_gej_is_infinity(&Rj);
+        secp521r1_declassify(ctx, &ret, sizeof(ret));
+    }
+    if (ret) {
         p521_ge_set_gej(&R, &Rj);
         secp521r1_declassify(ctx, &R, sizeof(R));
         p521_eckey_pubkey_serialize_packed(&R, r_enc);
