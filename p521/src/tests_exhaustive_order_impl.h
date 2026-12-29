@@ -95,6 +95,9 @@ static void ex_test_scalar(void) {
         CHECK_EX(p521_scalar_eq(&tmp, &sa), "ex scalar 2*half == a", a);
 
         p521_scalar_inverse(&inv, &sa);
+        tmp = sa;
+        p521_scalar_inverse(&tmp, &tmp);
+        CHECK_EX(p521_scalar_eq(&tmp, &inv), "ex scalar in-place inverse", a);
         if (a == 0) {
             CHECK_EX(p521_scalar_is_zero(&inv), "ex scalar inv(0) == 0", a);
         } else {
@@ -113,6 +116,63 @@ static void ex_test_scalar(void) {
             CHECK_EX((int)prod == (a * b) % EXHAUSTIVE_TEST_ORDER, "ex scalar mul val", a * EXHAUSTIVE_TEST_ORDER + b);
         }
     }
+}
+
+static uint32_t ex_pow2_mod(unsigned int bit) {
+    uint32_t p = 1U % (uint32_t)EXHAUSTIVE_TEST_ORDER;
+    while (bit--) {
+        p = (p * 2U) % (uint32_t)EXHAUSTIVE_TEST_ORDER;
+    }
+    return p;
+}
+
+static void ex_check_codec(const unsigned char *buf, int exp_over, uint32_t exp_val, int idx) {
+    p521_scalar r, expected;
+    int over = -1;
+    int sk;
+    p521_scalar_set_int(&expected, (unsigned int)exp_val);
+
+    p521_scalar_clear(&r);
+    p521_scalar_set_b66(&r, buf, &over);
+    CHECK_EX(over == exp_over, "ex codec set_b66 overflow", idx);
+    CHECK_EX(p521_scalar_eq(&r, &expected), "ex codec set_b66 value", idx);
+
+    p521_scalar_clear(&r);
+    p521_scalar_set_b66_wide(&r, buf);
+    CHECK_EX(p521_scalar_eq(&r, &expected), "ex codec wide value", idx);
+
+    p521_scalar_clear(&r);
+    sk = p521_scalar_set_b66_seckey(&r, buf);
+    CHECK_EX(sk == ((exp_over == 0 && exp_val != 0) ? 1 : 0), "ex codec seckey validity", idx);
+}
+
+static void ex_test_scalar_codec(void) {
+    unsigned char buf[66];
+    uint32_t n = (uint32_t)EXHAUSTIVE_TEST_ORDER;
+
+    /* Group order itself: overflows, reduces to zero, invalid seckey. */
+    memset(buf, 0, sizeof(buf));
+    buf[65] = (unsigned char)n;
+    ex_check_codec(buf, 1, 0, 1);
+
+    /* Order minus one: the largest valid scalar. */
+    memset(buf, 0, sizeof(buf));
+    buf[65] = (unsigned char)(n - 1U);
+    ex_check_codec(buf, 0, n - 1U, 2);
+
+    /* 2^521 - 1. */
+    memset(buf, 0xff, sizeof(buf));
+    buf[0] = 0x01;
+    ex_check_codec(buf, 1, (ex_pow2_mod(521) + n - 1U) % n, 3);
+
+    /* 2^521. */
+    memset(buf, 0, sizeof(buf));
+    buf[0] = 0x02;
+    ex_check_codec(buf, 1, ex_pow2_mod(521), 4);
+
+    /* All 0xff: 2^528 - 1. */
+    memset(buf, 0xff, sizeof(buf));
+    ex_check_codec(buf, 1, (ex_pow2_mod(528) + n - 1U) % n, 5);
 }
 
 static void ex_test_group(const p521_ge *group, const p521_gej *groupj) {
@@ -399,6 +459,7 @@ int main(void) {
     }
 
     ex_test_scalar();
+    ex_test_scalar_codec();
     ex_test_group(group, groupj);
     ex_test_ecmult(ctx, group, groupj);
     ex_test_ecdsa_schnorr(ctx);
