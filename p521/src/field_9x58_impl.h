@@ -153,7 +153,20 @@ static int p521_fe_impl_normalizes_to_zero(const p521_fe *r) {
     t8 += (t7 >> 58); t7 &= P521_FE_M; z0 |= t7; z1 &= t7;
     z0 |= t8;
 
-    return (int)(z0 == 0) | ((int)(z1 == P521_FE_M) & (int)(t8 == P521_FE_TOPM));
+    {
+        /* Branch-free evaluation of (z0 == 0) | (z1 == M && t8 == TOPM).
+         * a and b are zero exactly when the respective condition holds; the
+         * (x | -x) >> 63 fold maps any non-zero value to 1 and zero to 0
+         * without comparisons the compiler could lower to jumps. */
+        uint64_t a = z0;
+        uint64_t b = (z1 ^ P521_FE_M) | (t8 ^ P521_FE_TOPM);
+        uint64_t nz_a = (a | (0 - a)) >> 63;
+        uint64_t nz_b = (b | (0 - b)) >> 63;
+        /* Volatile read keeps the result in a register instead of letting the
+         * compiler branch on a condition bit. */
+        volatile uint32_t res = (uint32_t)(1 ^ (nz_a & nz_b));
+        return (int)res;
+    }
 }
 
 static int p521_fe_impl_normalizes_to_zero_var(const p521_fe *r) {
