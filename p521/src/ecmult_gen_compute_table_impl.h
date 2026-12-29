@@ -16,7 +16,7 @@
  * table has dimensions [blocks][1 << (teeth - 1)]. */
 static void p521_ecmult_gen_compute_table(p521_ge_storage *table, const p521_ge *gen, int blocks, int teeth, int spacing) {
     size_t points = (size_t)1 << (teeth - 1);
-    size_t total = (size_t)blocks * points;
+    size_t total;
     p521_gej *vs;
     p521_ge *va;
     p521_gej g_cur;
@@ -24,6 +24,13 @@ static void p521_ecmult_gen_compute_table(p521_ge_storage *table, const p521_ge 
     size_t i;
 
     VERIFY_CHECK(teeth >= 1 && teeth <= 8);
+    /* Make sure blocks * points * sizeof(p521_gej) cannot wrap size_t (p521_gej
+     * is larger than p521_ge, so this also covers the second allocation). */
+    if (blocks < 0 || (size_t)blocks > SIZE_MAX / (points * sizeof(p521_gej))) {
+        secp256k1_callback_call(&default_error_callback, "comb table size overflow");
+        return;
+    }
+    total = (size_t)blocks * points;
     vs = (p521_gej *)checked_malloc(&default_error_callback, total * sizeof(p521_gej));
     va = (p521_ge *)checked_malloc(&default_error_callback, total * sizeof(p521_ge));
 
