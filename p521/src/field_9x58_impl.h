@@ -387,6 +387,16 @@ static void p521_fe_from_signed62(p521_fe *r, const p521_modinv64_signed62 *a) {
     uint64_t v0 = (uint64_t)a->v[0], v1 = (uint64_t)a->v[1], v2 = (uint64_t)a->v[2];
     uint64_t v3 = (uint64_t)a->v[3], v4 = (uint64_t)a->v[4], v5 = (uint64_t)a->v[5];
     uint64_t v6 = (uint64_t)a->v[6], v7 = (uint64_t)a->v[7], v8 = (uint64_t)a->v[8];
+    /* Limbs must lie in [0,2^62), with the top limb in [0,2^25); negative values wrap to large unsigned. */
+    VERIFY_CHECK((v0 >> 62) == 0);
+    VERIFY_CHECK((v1 >> 62) == 0);
+    VERIFY_CHECK((v2 >> 62) == 0);
+    VERIFY_CHECK((v3 >> 62) == 0);
+    VERIFY_CHECK((v4 >> 62) == 0);
+    VERIFY_CHECK((v5 >> 62) == 0);
+    VERIFY_CHECK((v6 >> 62) == 0);
+    VERIFY_CHECK((v7 >> 62) == 0);
+    VERIFY_CHECK((v8 >> 25) == 0);
     r->n[0] =   v0                         & P521_FE_M;
     r->n[1] = ((v0 >> 58) | (v1 <<  4))    & P521_FE_M;
     r->n[2] = ((v1 >> 54) | (v2 <<  8))    & P521_FE_M;
