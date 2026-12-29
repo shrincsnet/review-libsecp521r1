@@ -19,8 +19,9 @@ Protocols implemented (matching Roasbeef/libp521 draft 4 packed.md):
 
 import hashlib
 import os
+import re
 import struct
-from typing import List, Optional, Sequence, Tuple
+from typing import List, Optional, Sequence, Tuple, Union
 
 # ---- NIST P-521 (secp521r1) parameters (SEC 2 / FIPS 186-4) ----------------
 
@@ -88,6 +89,8 @@ G: Point = (GX, GY)
 # ---- Encodings -------------------------------------------------------------
 
 def be66(x: int) -> bytes:
+    if not (0 <= x < (1 << 521)):
+        raise ValueError("value out of range for 66-byte encoding")
     return x.to_bytes(SIZE, "big")
 
 
@@ -101,9 +104,10 @@ def encode_packed(pt: Point) -> bytes:
     Bit 7 of byte 0 is y & 1; bits 6..1 of byte 0 are 0; remaining 521 bits
     are x in big-endian. Note: 0x00^66 is a valid finite point (x = 0, even y).
     """
-    assert pt is not None
+    if pt is None or not is_on_curve(pt):
+        raise ValueError("invalid point")
     x, y = pt
-    return be66(x | ((y & 1) << 527))
+    return (x | ((y & 1) << 527)).to_bytes(SIZE, "big")
 
 
 def decode_packed(b: bytes) -> Point:
@@ -167,12 +171,13 @@ def _frame(data: bytes) -> bytes:
     return struct.pack(">Q", len(data)) + data
 
 
-def derive(size: int, tag: str, parts: Sequence[bytes]) -> bytes:
+def derive(size: int, tag: Union[str, bytes], parts: Sequence[bytes]) -> bytes:
     """D(L, tag, parts) = SHAKE256(F("libp521/v4") || F("SHAKE256") || F(tag) || U64(L) || F(parts...))."""
     h = hashlib.shake_256()
     h.update(_frame(b"libp521/v4"))
     h.update(_frame(b"SHAKE256"))
-    h.update(_frame(tag.encode("ascii")))
+    tag_b = tag if isinstance(tag, bytes) else tag.encode("utf-8")
+    h.update(_frame(tag_b))
     h.update(struct.pack(">Q", size))
     for p in parts:
         h.update(_frame(p))
@@ -228,7 +233,7 @@ def schnorr_verify(pk_enc: bytes, msg: bytes, sig: bytes) -> bool:
 
 
 def adaptor_presign(d: int, adaptor_pt: Point, msg: bytes, aux32: bytes = b"\x00" * 32) -> bytes:
-    if not (1 <= d < N) or adaptor_pt is None:
+    if not (1 <= d < N) or adaptor_pt is None or not is_on_curve(adaptor_pt):
         raise ValueError("invalid inputs")
     pk_enc = encode_packed(point_mul(G, d))
     t_enc = encode_packed(adaptor_pt)
@@ -302,13 +307,20 @@ def hd_master(seed: bytes) -> Tuple[int, bytes]:
 
 
 def hd_child_priv(d: int, cc: bytes, index: int) -> Tuple[int, bytes]:
+    if not (1 <= d < N):
+        raise ValueError("secret key out of range")
+    if len(cc) != 64:
+        raise ValueError("chain code must be 64 bytes")
+    if not (0 <= index < (1 << 32)):
+        raise ValueError("index out of range")
     if index >= (1 << 31):
         t, new_cc = hd_split("hd/hardened", [cc, be66(d), struct.pack(">I", index)])
     else:
         pk_enc = encode_packed(point_mul(G, d))
         t, new_cc = hd_split("hd/normal", [cc, pk_enc, struct.pack(">I", index)])
     child_d = (d + t) % N
-    assert child_d != 0
+    if child_d == 0:
+        raise ValueError("derived child key is zero")
     return child_d, new_cc
 
 
@@ -388,6 +400,29 @@ def check_all() -> None:
     inv2 = (P + 1) // 2
     assert is_on_curve(swu_map(inv2)) and is_on_curve(swu_map(P - inv2))
 
+    # Input validation checks.
+    def _raises(fn, *args) -> bool:
+        try:
+            fn(*args)
+        except ValueError:
+            return True
+        return False
+
+    assert _raises(hd_child_priv, 0, b"\x00" * 64, 1 << 31)
+    assert _raises(hd_child_priv, N, b"\x00" * 64, 1 << 31)
+    assert _raises(hd_child_priv, N + 1, b"\x00" * 64, 0)
+    assert _raises(hd_child_priv, 1, b"\x00" * 63, 0)
+    assert _raises(hd_child_priv, 1, b"\x00" * 64, 1 << 32)
+    assert _raises(be66, 1 << 521)
+    assert _raises(be66, -1)
+    assert _raises(encode_packed, (1, 1))
+    assert _raises(encode_packed, (P, 0))
+    assert _raises(encode_packed, (1 << 527, 0))
+    assert _raises(adaptor_presign, 3, (1, 1), b"m")
+    assert derive(8, "\u00e9", []) == derive(8, "\u00e9".encode("utf-8"), [])
+    assert derive(8, b"\xff\x80", []) != derive(8, b"\xff\x81", [])
+    assert derive(8, "abc", []) == derive(8, b"abc", [])
+
     # 2. Cross-check Roasbeef libp521/v4 packed66 vectors if present
     vec_dir = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "vectors", "roasbeef_packed66")
     if not os.path.isdir(vec_dir):
@@ -401,7 +436,11 @@ def check_all() -> None:
                 line = line.strip()
                 if not line:
                     continue
-                k, v = line.split(" ", 1)
+                parts = line.split(" ")
+                assert len(parts) == 2, f"malformed vector line in {name}: {line!r}"
+                k, v = parts
+                assert k not in kv, f"duplicate key {k!r} in {name}"
+                assert re.fullmatch(r"(?:[0-9a-fA-F]{2})+", v), f"bad hex for {k!r} in {name}"
                 kv[k] = bytes.fromhex(v)
         return kv
 
