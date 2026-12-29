@@ -127,6 +127,8 @@ int secp521r1_hd_xpub_from_xpriv(const secp521r1_context *ctx, secp521r1_hd_xpub
     p521_ge_set_gej(&p, &pj);
     secp521r1_declassify(ctx, &p, sizeof(p));
     memcpy(xpub->data, xpriv->data, 80);
+    /* The header (including the chain code) is public once emitted in an xpub. */
+    secp521r1_declassify(ctx, xpub->data, 80);
     xpub->data[6] = 0x01; /* public */
     p521_eckey_pubkey_serialize_packed(&p, xpub->data + 80);
 
