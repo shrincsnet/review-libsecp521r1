@@ -27,7 +27,7 @@
 #  ifndef P521_WINDOW_A
 #    define P521_WINDOW_A 6
 #  endif
-#  if P521_WINDOW_A < 2 || P521_WINDOW_A > 6
+#  if (P521_WINDOW_A) < 2 || (P521_WINDOW_A) > 6
 #    error "P521_WINDOW_A must be between 2 and 6"
 #  endif
 #  define WINDOW_A P521_WINDOW_A
@@ -106,10 +106,10 @@ SECP256K1_INLINE static void p521_ecmult_table_get_ge(p521_ge *r, const p521_ge 
     }
 }
 
-SECP256K1_INLINE static void p521_ecmult_table_get_ge_storage(p521_ge *r, const p521_ge_storage *pre, int n, int w) {
+SECP256K1_INLINE static void p521_ecmult_table_get_ge_storage(p521_ge *r, const p521_ge_storage *pre, int32_t n, int w) {
     (void)w;
     VERIFY_CHECK((n & 1) == 1);
-    VERIFY_CHECK(n >= -((1 << (w - 1)) - 1) && n <= ((1 << (w - 1)) - 1));
+    VERIFY_CHECK(n >= -(((int32_t)1 << (w - 1)) - 1) && n <= (((int32_t)1 << (w - 1)) - 1));
     if (n > 0) {
         p521_ge_from_storage(r, &pre[(n - 1) >> 1]);
     } else {
@@ -137,7 +137,7 @@ static int fn_name(elem_t *wnaf, int len, const p521_scalar *a, int w) { \
     int last_set_bit = -1; \
     int bit = 0; \
     int sign = 1; \
-    int carry = 0; \
+    int32_t carry = 0; \
     VERIFY_CHECK(wnaf != NULL); \
     VERIFY_CHECK(0 <= len && len <= P521_WNAF_LEN); \
     VERIFY_CHECK(a != NULL); \
@@ -148,7 +148,7 @@ static int fn_name(elem_t *wnaf, int len, const p521_scalar *a, int w) { \
         sign = -1; \
     } \
     while (bit < len) { \
-        int now, word; \
+        int now; int32_t word; \
         if (p521_scalar_get_bits_var(&s, (unsigned int)bit, 1) == (unsigned int)carry) { \
             bit++; \
             continue; \
@@ -157,9 +157,9 @@ static int fn_name(elem_t *wnaf, int len, const p521_scalar *a, int w) { \
         if (now > len - bit) { \
             now = len - bit; \
         } \
-        word = (int)p521_scalar_get_bits_var(&s, (unsigned int)bit, (unsigned int)now) + carry; \
+        word = (int32_t)p521_scalar_get_bits_var(&s, (unsigned int)bit, (unsigned int)now) + carry; \
         carry = (word >> (w - 1)) & 1; \
-        word -= carry << w; \
+        word -= (int32_t)((uint32_t)carry << w); \
         wnaf[bit] = (elem_t)(sign * word); \
         last_set_bit = bit; \
         bit += now; \
@@ -191,7 +191,7 @@ static void p521_ecmult(p521_gej *r, const p521_gej *a, const p521_scalar *na, c
     int wg = WINDOW_G;
 
     STATIC_ASSERT(2 * P521_WNAF_HALF_LEN >= P521_WNAF_LEN);
-    STATIC_ASSERT(WINDOW_A >= 2 && WINDOW_A <= 6);
+    STATIC_ASSERT((WINDOW_A) >= 2 && (WINDOW_A) <= 6);
     STATIC_ASSERT(WINDOW_G >= 2 && WINDOW_G <= P521_WNAF_G_MAX_W);
 
 #ifdef EXHAUSTIVE_TEST_ORDER
@@ -234,7 +234,7 @@ static void p521_ecmult(p521_gej *r, const p521_gej *a, const p521_scalar *na, c
 
     p521_gej_set_infinity(r);
     for (i = bits - 1; i >= 0; i--) {
-        int n;
+        int32_t n;
         p521_gej_double_var(r, r, NULL);
         if (i < bits_na && (n = wnaf_na[i])) {
             p521_ecmult_table_get_ge(&tmpa, pre_a, n, WINDOW_A);
@@ -467,7 +467,7 @@ static void p521_ecmult_verify_antipa(p521_gej *r,
 
     p521_gej_set_infinity(r);
     for (i = bits - 1; i >= 0; i--) {
-        int n;
+        int32_t n;
         p521_gej_double_var(r, r, NULL);
         if (i < bits_v && (n = wnaf_v[i])) {
             p521_ecmult_table_get_ge(&tmpa, pre_R, n, WINDOW_A);
