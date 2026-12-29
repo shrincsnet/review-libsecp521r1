@@ -4,6 +4,10 @@
  * file COPYING or https://www.opensource.org/licenses/mit-license.php.*
  ***********************************************************************/
 
+#ifdef EXHAUSTIVE_TEST_ORDER
+#  error "precompute_ecmult_gen must not be built with EXHAUSTIVE_TEST_ORDER"
+#endif
+
 #include <stdio.h>
 #include <stdlib.h>
 
@@ -35,10 +39,16 @@ static void print_fe32(FILE *fp, const p521_fe_storage *f) {
 }
 
 int main(int argc, char **argv) {
-    const char *out_path = (argc > 1) ? argv[1] : "src/precomputed_ecmult_gen.c";
+    const char *out_path;
     FILE *fp;
     int b, p;
     p521_ge_storage table[COMB_BLOCKS][COMB_POINTS];
+
+    if (argc != 2) {
+        fprintf(stderr, "usage: %s <output-file>\n", argv[0]);
+        return 1;
+    }
+    out_path = argv[1];
 
     p521_ecmult_gen_compute_table(&table[0][0], &p521_ge_const_g, COMB_BLOCKS, COMB_TEETH, COMB_SPACING);
 
