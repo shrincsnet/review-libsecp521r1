@@ -6,6 +6,7 @@
 
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 
 #include "assumptions.h"
 #include "util.h"
@@ -48,11 +49,24 @@ static void print_table(FILE *fp, const char *name, const p521_ge_storage *table
 }
 
 int main(int argc, char **argv) {
-    const char *out_path = (argc > 1) ? argv[1] : "src/precomputed_ecmult.c";
+    const char *out_path;
+    char *tmp_path;
     FILE *fp;
+    int ok;
     int table_size = (int)ECMULT_TABLE_SIZE(WINDOW_G);
     p521_ge_storage *pre_g;
     p521_ge_storage *pre_g_261;
+
+    if (argc != 2) {
+        fprintf(stderr, "usage: %s <output-file>\n", argv[0]);
+        return 1;
+    }
+    out_path = argv[1];
+
+    if (table_size <= 0 || (size_t)table_size > SIZE_MAX / sizeof(p521_ge_storage)) {
+        fprintf(stderr, "table size overflows size_t\n");
+        return 1;
+    }
 
     pre_g = (p521_ge_storage *)malloc((size_t)table_size * sizeof(*pre_g));
     pre_g_261 = (p521_ge_storage *)malloc((size_t)table_size * sizeof(*pre_g_261));
@@ -63,9 +77,19 @@ int main(int argc, char **argv) {
 
     p521_ecmult_compute_two_tables(pre_g, pre_g_261, WINDOW_G, &p521_ge_const_g);
 
-    fp = fopen(out_path, "w");
+    tmp_path = (char *)malloc(strlen(out_path) + 5);
+    if (tmp_path == NULL) {
+        fprintf(stderr, "out of memory\n");
+        free(pre_g);
+        free(pre_g_261);
+        return 1;
+    }
+    sprintf(tmp_path, "%s.tmp", out_path);
+
+    fp = fopen(tmp_path, "w");
     if (fp == NULL) {
-        fprintf(stderr, "cannot open %s for writing\n", out_path);
+        fprintf(stderr, "cannot open %s for writing\n", tmp_path);
+        free(tmp_path);
         free(pre_g);
         free(pre_g_261);
         return 1;
@@ -82,8 +106,19 @@ int main(int argc, char **argv) {
     print_table(fp, "p521_pre_g_261", pre_g_261, table_size);
     fprintf(fp, "#endif\n");
 
-    fclose(fp);
+    ok = !ferror(fp);
+    if (fclose(fp) != 0) {
+        ok = 0;
+    }
+    if (ok && rename(tmp_path, out_path) != 0) {
+        ok = 0;
+    }
+    if (!ok) {
+        fprintf(stderr, "failed to write %s\n", out_path);
+        remove(tmp_path);
+    }
+    free(tmp_path);
     free(pre_g);
     free(pre_g_261);
-    return 0;
+    return ok ? 0 : 1;
 }

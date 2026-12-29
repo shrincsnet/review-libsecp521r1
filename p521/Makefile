@@ -85,8 +85,8 @@ $(B)/precompute_ecmult_gen: src/precompute_ecmult_gen.c $(P521_DEPS) $(B)/.flags
 
 precompute: $(B)/precompute_ecmult $(B)/precompute_ecmult_gen
 ifeq ($(ECMULT_WINDOW_SIZE),13)
-	$(RUN_PREFIX)$(B)/precompute_ecmult
-	$(RUN_PREFIX)$(B)/precompute_ecmult_gen
+	$(RUN_PREFIX)$(B)/precompute_ecmult src/precomputed_ecmult.c
+	$(RUN_PREFIX)$(B)/precompute_ecmult_gen src/precomputed_ecmult_gen.c
 else
 	$(RUN_PREFIX)$(B)/precompute_ecmult $(B)/precomputed_ecmult.c
 	@echo "Generated $(B)/precomputed_ecmult.c for ECMULT_WINDOW_SIZE=$(ECMULT_WINDOW_SIZE) (tracked src/precomputed_ecmult.c left untouched)."
@@ -176,7 +176,12 @@ check-tests: $(TESTS) $(B)/libsecp521r1.a
 	$(RUN_PREFIX)$(B)/test_exhaustive_verify
 	$(RUN_PREFIX)$(B)/test_link
 
-check: check-tests
+# The generators must refuse to run without an explicit output path.
+check-precompute-args: $(B)/precompute_ecmult $(B)/precompute_ecmult_gen
+	! $(RUN_PREFIX)$(B)/precompute_ecmult 2>/dev/null
+	! $(RUN_PREFIX)$(B)/precompute_ecmult_gen 2>/dev/null
+
+check: check-tests check-precompute-args
 	python3 tools/check_headers.py --check-exports $(NM) $(B)/libsecp521r1.a
 	python3 tools/check_upstream_sync.py
 
@@ -187,4 +192,4 @@ bench: check-tests $(B)/verify_bench $(B)/fe_bench
 clean:
 	rm -rf $(B)
 
-.PHONY: all check check-tests check-ctime check-exhaustive-orders check-fuzz fuzz-libfuzzer bench precompute clean FORCE
+.PHONY: all check check-tests check-ctime check-exhaustive-orders check-fuzz fuzz-libfuzzer bench precompute check-precompute-args clean FORCE
