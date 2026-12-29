@@ -15,12 +15,15 @@ static const unsigned char p521_sp_label_magic[4] = { 0x52, 0x10, 0x44, 0xba };
 
 /* Decode 132 bytes as (x, y) strictly in [0, p-1] without triggering VERIFY_CHECK. */
 static int p521_sp_ge_from_bytes_checked(p521_ge *r, const unsigned char *buf) {
-    if (!p521_fe_set_bytes_limit(&r->x, buf)) {
+    p521_fe x, y;
+    if (!p521_fe_set_bytes_limit(&x, buf)) {
         return 0;
     }
-    if (!p521_fe_set_bytes_limit(&r->y, buf + 66)) {
+    if (!p521_fe_set_bytes_limit(&y, buf + 66)) {
         return 0;
     }
+    r->x = x;
+    r->y = y;
     r->infinity = 0;
     return 1;
 }

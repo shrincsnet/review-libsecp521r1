@@ -877,12 +877,17 @@ static void p521_ge_to_bytes(unsigned char *buf, const p521_ge *a) {
  * Does not check the curve equation; callers handling untrusted data must
  * also call p521_ge_is_valid_var(). */
 static int p521_ge_from_bytes(p521_ge *r, const unsigned char *buf) {
-    int ok_x = p521_fe_set_bytes_limit(&r->x, buf);
-    int ok_y = p521_fe_set_bytes_limit(&r->y, buf + P521_FE_BYTES);
+    /* Parse into temporaries so that buf may alias r: writing r->x must not
+     * clobber the y bytes before they are read. */
+    p521_fe x, y;
+    int ok_x = p521_fe_set_bytes_limit(&x, buf);
+    int ok_y = p521_fe_set_bytes_limit(&y, buf + P521_FE_BYTES);
     if (!ok_x || !ok_y) {
         p521_ge_set_infinity(r);
         return 0;
     }
+    r->x = x;
+    r->y = y;
     r->infinity = 0;
     P521_GE_VERIFY(r);
     return 1;
