@@ -36,6 +36,7 @@ int secp521r1_hd_key_id(const secp521r1_context *ctx, unsigned char *out32, cons
     p521_ge pk;
     VERIFY_CHECK(ctx != NULL);
     ARG_CHECK(out32 != NULL);
+    memset(out32, 0, 32);
     ARG_CHECK(pubkey != NULL);
     if (!secp521r1_pubkey_load(ctx, &pk, pubkey)) {
         return 0;
@@ -290,6 +291,7 @@ int secp521r1_hd_xpriv_serialize(const secp521r1_context *ctx, unsigned char *ou
     int ok;
     VERIFY_CHECK(ctx != NULL);
     ARG_CHECK(out146 != NULL);
+    memset(out146, 0, 146);
     ARG_CHECK(xpriv != NULL);
     ok = p521_hd_validate_xpriv(xpriv, &d);
     secp521r1_declassify(ctx, &ok, sizeof(ok));
@@ -329,6 +331,7 @@ int secp521r1_hd_xpub_serialize(const secp521r1_context *ctx, unsigned char *out
     p521_ge p;
     VERIFY_CHECK(ctx != NULL);
     ARG_CHECK(out146 != NULL);
+    memset(out146, 0, 146);
     ARG_CHECK(xpub != NULL);
     if (!p521_hd_validate_xpub(xpub, &p)) {
         memset(out146, 0, 146);
