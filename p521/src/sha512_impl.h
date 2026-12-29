@@ -88,12 +88,16 @@ static void p521_sha512_initialize(p521_sha512 *hash) {
     hash->s[6] = 0x1f83d9abfb41bd6bULL;
     hash->s[7] = 0x5be0cd19137e2179ULL;
     hash->bytes = 0;
+    hash->bytes_hi = 0;
 }
 
 static void p521_sha512_write(p521_sha512 *hash, const unsigned char *data, size_t len) {
     size_t bufsize = (size_t)(hash->bytes & 127U);
     hash->bytes += (uint64_t)len;
-    if (bufsize > 0 && bufsize + len >= 128) {
+    if (hash->bytes < (uint64_t)len) {
+        hash->bytes_hi++;
+    }
+    if (bufsize > 0 && len >= 128 - bufsize) {
         size_t fill = 128 - bufsize;
         memcpy(hash->buf + bufsize, data, fill);
         p521_sha512_transform(hash->s, hash->buf);
@@ -115,7 +119,7 @@ static void p521_sha512_finalize(p521_sha512 *hash, unsigned char *out64) {
     static const unsigned char pad[128] = { 0x80 };
     unsigned char sizedesc[16];
     uint64_t bitlen_lo = hash->bytes << 3;
-    uint64_t bitlen_hi = hash->bytes >> 61;
+    uint64_t bitlen_hi = (hash->bytes_hi << 3) | (hash->bytes >> 61);
     size_t bufsize = (size_t)(hash->bytes & 127U);
     size_t padlen = (bufsize < 112) ? (112 - bufsize) : (240 - bufsize);
     int i;
