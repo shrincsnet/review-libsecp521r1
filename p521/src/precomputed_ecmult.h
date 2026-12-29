@@ -7,6 +7,8 @@
 #ifndef P521_PRECOMPUTED_ECMULT_H
 #define P521_PRECOMPUTED_ECMULT_H
 
+#include <limits.h>
+
 #include "group.h"
 #include "util_local_visibility.h"
 
@@ -19,6 +21,12 @@ extern "C" {
 #endif
 #if ECMULT_WINDOW_SIZE < 2 || ECMULT_WINDOW_SIZE > 24
 #error "ECMULT_WINDOW_SIZE must be between 2 and 24"
+#endif
+/* The wNAF recoder, bit extraction and table-size arithmetic use plain int.
+ * With a 16-bit int, windows above 14 overflow signed shifts and windows
+ * above 16 truncate extracted bits, so require a 32-bit int for those. */
+#if ECMULT_WINDOW_SIZE > 14 && INT_MAX < 0x7fffffff
+#error "ECMULT_WINDOW_SIZE > 14 requires an int type of at least 32 bits"
 #endif
 
 #define ECMULT_TABLE_SIZE(w) (1L << ((w) - 2))
