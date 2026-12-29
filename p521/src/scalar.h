@@ -31,6 +31,7 @@ static void p521_scalar_set_b66(p521_scalar *r, const unsigned char *bin, int *o
 static void p521_scalar_set_b66_wide(p521_scalar *r, const unsigned char *bin);
 static int p521_scalar_set_b66_seckey(p521_scalar *r, const unsigned char *bin);
 static void p521_scalar_set_int(p521_scalar *r, unsigned int v);
+/* Writes the 66-byte big-endian encoding of a. bin may overlap a. */
 static void p521_scalar_get_b66(unsigned char *bin, const p521_scalar *a);
 static int p521_scalar_add(p521_scalar *r, const p521_scalar *a, const p521_scalar *b);
 static void p521_scalar_cadd_bit(p521_scalar *r, unsigned int bit, int flag);

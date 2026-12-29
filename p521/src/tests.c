@@ -363,6 +363,24 @@ static void run_scalar_tests(void) {
         CHECK(p521_scalar_is_high(&b) == 1);
     }
 
+    /* 2b. get_b66 must give the right bytes even when the output overlaps the scalar. */
+    {
+        int k;
+        for (k = 0; k < 1 + g_count; k++) {
+            unsigned char expect[66];
+            p521_scalar src, tmp;
+            if (k == 0) {
+                p521_scalar_set_int(&src, 1);
+            } else {
+                random_scalar_order_test(&src);
+            }
+            p521_scalar_get_b66(expect, &src);
+            tmp = src;
+            p521_scalar_get_b66((unsigned char *)&tmp, &tmp);
+            CHECK(memcmp(&tmp, expect, 66) == 0);
+        }
+    }
+
     /* 3. Randomized scalar arithmetic + 2D Antipa Half-GCD + split_g tests! */
     for (iter = 0; iter < 8 * g_count; iter++) {
         int u_neg = 0;
