@@ -446,6 +446,35 @@ static void run_scalar_tests(void) {
             CHECK(p521_scalar_eq(&lhs, &rhs));
         }
     }
+    /* 5. In-place (aliased) calls must match the separate-output result. */
+    {
+        int neg_ref = 0, neg_alias = 0;
+        p521_scalar x, expect, ref_u, ref_v, e_ref, e_alias, u_alias;
+
+        random_scalar_order_test(&x);
+        p521_scalar_inverse(&expect, &x);
+        e_ref = x;
+        p521_scalar_inverse(&e_ref, &e_ref);
+        CHECK(p521_scalar_eq(&e_ref, &expect));
+        e_ref = x;
+        p521_scalar_inverse_var(&e_ref, &e_ref);
+        CHECK(p521_scalar_eq(&e_ref, &expect));
+
+        random_scalar_order_test(&e_ref);
+        CHECK(p521_scalar_half_gcd(&ref_u, &neg_ref, &ref_v, &e_ref) == 1);
+
+        e_alias = e_ref;
+        CHECK(p521_scalar_half_gcd(&u_alias, &neg_alias, &e_alias, &e_alias) == 1);
+        CHECK(neg_alias == neg_ref);
+        CHECK(p521_scalar_eq(&u_alias, &ref_u));
+        CHECK(p521_scalar_eq(&e_alias, &ref_v));
+
+        e_alias = e_ref;
+        CHECK(p521_scalar_half_gcd(&e_alias, &neg_alias, &u_alias, &e_alias) == 1);
+        CHECK(neg_alias == neg_ref);
+        CHECK(p521_scalar_eq(&e_alias, &ref_u));
+        CHECK(p521_scalar_eq(&u_alias, &ref_v));
+    }
     printf("  scalar & 2D Antipa Half-GCD tests passed.\n");
 }
 

@@ -95,8 +95,11 @@ static void p521_scalar_set_b66_wide(p521_scalar *r, const unsigned char *b) {
 
 static int p521_scalar_set_b66_seckey(p521_scalar *r, const unsigned char *bin) {
     int overflow;
+    int valid;
     p521_scalar_set_b66(r, bin, &overflow);
-    return (int)(!overflow) & (int)(!(*r == 0));
+    valid = (int)(!overflow) & (int)(!(*r == 0));
+    p521_scalar_cmov(r, &p521_scalar_zero, !valid);
+    return valid;
 }
 
 static void p521_scalar_set_b64_ecdsa(p521_scalar *r, const unsigned char *b) {
@@ -167,15 +170,16 @@ static int p521_scalar_shr_int(p521_scalar *r, int n) {
 
 static void p521_scalar_inverse(p521_scalar *r, const p521_scalar *x) {
     uint32_t i;
+    const p521_scalar xv = *x;
     P521_SCALAR_VERIFY(x);
     *r = 0;
     for (i = 1; i < EXHAUSTIVE_TEST_ORDER; i++) {
-        if ((i * (*x)) % EXHAUSTIVE_TEST_ORDER == 1) {
+        if ((i * xv) % EXHAUSTIVE_TEST_ORDER == 1) {
             *r = i;
             break;
         }
     }
-    VERIFY_CHECK(*x == 0 || *r != 0);
+    VERIFY_CHECK(xv == 0 || *r != 0);
     P521_SCALAR_VERIFY(r);
 }
 
@@ -214,12 +218,13 @@ static void p521_scalar_split_g(p521_scalar *w0, p521_scalar *w1, const p521_sca
 }
 
 static int p521_scalar_half_gcd(p521_scalar *u, int *u_neg, p521_scalar *v, const p521_scalar *e) {
+    const p521_scalar e_val = *e;
     P521_SCALAR_VERIFY(e);
-    if (*e == 0) {
+    if (e_val == 0) {
         return 0;
     }
     *v = 1;
-    *u = *e;
+    *u = e_val;
     *u_neg = 0;
     return 1;
 }
