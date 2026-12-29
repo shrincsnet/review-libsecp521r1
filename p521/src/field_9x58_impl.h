@@ -18,7 +18,8 @@
 #ifdef VERIFY
 static void p521_fe_impl_verify(const p521_fe *a) {
     const uint64_t *d = a->n;
-    int m = a->normalized ? 1 : 2 * a->magnitude;
+    /* A normalized element has magnitude 0 or 1; magnitude 0 means all limbs are zero. */
+    int m = a->normalized ? a->magnitude : 2 * a->magnitude;
     int i;
     for (i = 0; i < 8; i++) {
         VERIFY_CHECK(d[i] <= P521_FE_M * (uint64_t)m);

@@ -159,6 +159,24 @@ static void run_field_tests(void) {
         CHECK(p521_fe_normalizes_to_zero(&b32) == 1);
         CHECK(p521_fe_normalizes_to_zero_var(&b32) == 1);
         CHECK(p521_fe_is_zero(&c) == 1);
+
+        /* Maximum-magnitude add/sub/sub2 combined with magnitude-0 inputs. */
+        {
+            p521_fe z, bm31, bm15;
+            p521_fe_get_bounds(&z, 0);
+            p521_fe_get_bounds(&bm31, 31);
+            p521_fe_get_bounds(&bm15, 15);
+
+            c = b32;
+            p521_fe_add(&c, &z);
+            CHECK(p521_fe_normalizes_to_zero(&c) == 1);
+
+            p521_fe_sub(&c, &z, &bm31, 31);
+            CHECK(p521_fe_normalizes_to_zero(&c) == 1);
+
+            p521_fe_sub2(&c, &z, &bm15, 15);
+            CHECK(p521_fe_normalizes_to_zero(&c) == 1);
+        }
     }
 
     /* 4. Randomized algebraic identities + storage + cmov + sqrt/is_square. */
