@@ -7,6 +7,7 @@
 #ifndef P521_SCALAR_IMPL_H
 #define P521_SCALAR_IMPL_H
 
+#include "checkmem.h"
 #include "scalar.h"
 #include "util.h"
 
@@ -354,6 +355,7 @@ static const p521_modinv64_modinfo p521_const_modinfo_scalar = {
 static void p521_scalar_to_signed62(p521_modinv64_signed62 *r, const p521_scalar *a) {
     const uint64_t M62 = UINT64_MAX >> 2;
     const uint64_t *d = a->d;
+    P521_SCALAR_VERIFY(a);
     r->v[0] = (int64_t)( d[0] & M62);
     r->v[1] = (int64_t)(((d[0] >> 62) | (d[1] <<  2)) & M62);
     r->v[2] = (int64_t)(((d[1] >> 60) | (d[2] <<  4)) & M62);
@@ -378,6 +380,7 @@ static void p521_scalar_from_signed62(p521_scalar *r, const p521_modinv64_signed
     r->d[6] = (v6 >> 12) | (v7 << 50);
     r->d[7] = (v7 >> 14) | (v8 << 48);
     r->d[8] =  v8 >> 16;
+    P521_SCALAR_VERIFY(r);
 }
 
 static void p521_scalar_inverse(p521_scalar *r, const p521_scalar *x) {
@@ -408,6 +411,7 @@ static void p521_scalar_to_signed30(p521_modinv32_signed30 *r, const p521_scalar
     const uint64_t M30 = 0x3fffffffULL;
     uint64_t acc = 0;
     int bits = 0, out = 0, i;
+    P521_SCALAR_VERIFY(a);
     for (i = 0; i < 8; i++) {
         uint64_t w = a->d[i];
         int left = 64;
@@ -461,6 +465,7 @@ static void p521_scalar_from_signed30(p521_scalar *r, const p521_modinv32_signed
         }
     }
     r->d[8] = acc & 0x1ffULL;
+    P521_SCALAR_VERIFY(r);
 }
 
 static void p521_scalar_inverse(p521_scalar *r, const p521_scalar *x) {
@@ -558,11 +563,13 @@ static void p521_scalar_cmov(p521_scalar *r, const p521_scalar *a, int flag) {
     int i;
     VERIFY_CHECK(flag == 0 || flag == 1);
     P521_SCALAR_VERIFY(a);
+    SECP256K1_CHECKMEM_CHECK_VERIFY(r->d, sizeof(r->d));
     mask0 = (uint64_t)vflag + ~((uint64_t)0);
     mask1 = ~mask0;
     for (i = 0; i < 9; i++) {
         r->d[i] = (r->d[i] & mask0) | (a->d[i] & mask1);
     }
+    P521_SCALAR_VERIFY(r);
 }
 
 static void p521_scalar_half(p521_scalar *r, const p521_scalar *a) {
