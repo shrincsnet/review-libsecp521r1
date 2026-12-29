@@ -88,6 +88,18 @@ static void run_field_scalar_group_ctime_tests(void) {
         p521_fe_set_bytes_mod(&fe, over_buf);
         SECP256K1_CHECKMEM_DEFINE(&fe, sizeof(fe));
     }
+    {
+        /* Boundary values around p = 2^521 - 1. */
+        unsigned char edge[66];
+        memset(edge, 0xff, sizeof(edge));
+        edge[0] = 0x01;
+        CHECK(!p521_fe_set_bytes_limit(&fe, edge)); /* p itself */
+        edge[65] = 0xfe;
+        CHECK(p521_fe_set_bytes_limit(&fe, edge)); /* p - 1 */
+        memset(edge, 0, sizeof(edge));
+        edge[0] = 0x02;
+        CHECK(!p521_fe_set_bytes_limit(&fe, edge)); /* 2^521 */
+    }
 
     /* Constant-time scalar arithmetic, inversion, wide reduction, bit ops. */
     SECP256K1_CHECKMEM_UNDEFINE(buf, sizeof(buf));

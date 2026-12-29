@@ -259,16 +259,27 @@ static void p521_fe_impl_set_bytes_mod(p521_fe *r, const unsigned char *a) {
     secp256k1_memclear_explicit(w, sizeof(w));
 }
 
+/* Returns 1 if x == 0, else 0, using only OR, negate and shift on 32-bit halves
+ * (no comparisons), reading x through a volatile so compilers do not turn it
+ * into a branch. */
+static uint32_t p521_fe_ct_is_zero(uint64_t x) {
+    volatile uint64_t vx = x;
+    uint64_t y = vx;
+    uint32_t v = (uint32_t)y | (uint32_t)(y >> 32);
+    return ((v | ((uint32_t)0 - v)) >> 31) ^ (uint32_t)1;
+}
+
 static int p521_fe_impl_set_bytes_limit(p521_fe *r, const unsigned char *a) {
     uint64_t w[9];
     uint64_t all;
-    int overflow;
+    uint32_t overflow;
     p521_bytes_to_words(w, a);
     p521_fe_unpack_words(r->n, w);
     all = r->n[0] & r->n[1] & r->n[2] & r->n[3] & r->n[4] & r->n[5] & r->n[6] & r->n[7];
-    overflow = (int)((w[8] >> 9) != 0) | ((int)(all == P521_FE_M) & (int)(r->n[8] == P521_FE_TOPM));
+    overflow = (p521_fe_ct_is_zero(w[8] >> 9) ^ (uint32_t)1) |
+               (p521_fe_ct_is_zero(all ^ P521_FE_M) & p521_fe_ct_is_zero(r->n[8] ^ P521_FE_TOPM));
     secp256k1_memclear_explicit(w, sizeof(w));
-    return !overflow;
+    return (int)(overflow ^ (uint32_t)1);
 }
 
 static void p521_fe_impl_get_bytes(unsigned char *r, const p521_fe *a) {

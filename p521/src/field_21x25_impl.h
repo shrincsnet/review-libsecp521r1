@@ -188,13 +188,23 @@ static void p521_fe_impl_set_bytes_mod(p521_fe *r, const unsigned char *a) {
     r->n[0] += hi;
 }
 
+/* Returns 1 if x == 0, else 0, using only OR, negate and shift (no comparisons),
+ * and reading x through a volatile so compilers do not turn it into a branch. */
+static uint32_t p521_fe_ct_is_zero(uint32_t x) {
+    volatile uint32_t vx = x;
+    uint32_t v = vx;
+    return ((v | ((uint32_t)0 - v)) >> 31) ^ (uint32_t)1;
+}
+
 static int p521_fe_impl_set_bytes_limit(p521_fe *r, const unsigned char *a) {
     uint32_t all = P521_FE_M;
-    int i, overflow;
+    uint32_t overflow;
+    int i;
     p521_fe32_unpack_bytes(r->n, a);
     for (i = 0; i < 20; i++) all &= r->n[i];
-    overflow = (int)((a[0] >> 1) != 0) | ((int)(all == P521_FE_M) & (int)(r->n[20] == P521_FE_TOPM));
-    return !overflow;
+    overflow = (p521_fe_ct_is_zero((uint32_t)(a[0] >> 1)) ^ (uint32_t)1) |
+               (p521_fe_ct_is_zero(all ^ P521_FE_M) & p521_fe_ct_is_zero(r->n[20] ^ P521_FE_TOPM));
+    return (int)(overflow ^ (uint32_t)1);
 }
 
 static void p521_fe_impl_get_bytes(unsigned char *r, const p521_fe *a) {
