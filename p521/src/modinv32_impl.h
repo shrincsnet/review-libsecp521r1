@@ -72,6 +72,9 @@ static void p521_modinv32_normalize_30(p521_modinv32_signed30 *r, int32_t sign, 
     VERIFY_CHECK(p521_modinv32_mul_cmp_30(r, P521_MODINV32_LIMBS, &modinfo->modulus, 1) < 0);
 #endif
 
+    /* Bound note: input limbs lie in [-M30, M30]. In the carry loops below the largest
+     * intermediate value is 2*M30+1 = 2^31-1 (INT32_MAX) and the smallest is -2^31
+     * (INT32_MIN), so there is zero margin; widening the accepted input range would overflow. */
     for (i = 0; i < P521_MODINV32_LIMBS; ++i) v[i] = r->v[i];
 
     cond_add = v[P521_MODINV32_LIMBS - 1] >> 31;
