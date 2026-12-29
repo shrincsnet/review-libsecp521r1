@@ -24,6 +24,7 @@ SECP256K1_INLINE static void p521_fe_clear(p521_fe *a) {
 
 SECP256K1_INLINE static int p521_fe_equal(const p521_fe *a, const p521_fe *b) {
     p521_fe na;
+    int ret;
     P521_FE_VERIFY(a);
     P521_FE_VERIFY(b);
     P521_FE_VERIFY_MAGNITUDE(a, 1);
@@ -31,7 +32,9 @@ SECP256K1_INLINE static int p521_fe_equal(const p521_fe *a, const p521_fe *b) {
 
     p521_fe_negate(&na, a, 1);
     p521_fe_add(&na, b);
-    return p521_fe_normalizes_to_zero(&na);
+    ret = p521_fe_normalizes_to_zero(&na);
+    p521_fe_clear(&na);
+    return ret;
 }
 
 static int p521_fe_sqrt(p521_fe * SECP256K1_RESTRICT r, const p521_fe * SECP256K1_RESTRICT a) {

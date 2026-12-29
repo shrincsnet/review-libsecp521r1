@@ -613,6 +613,11 @@ SECP256K1_INLINE static void p521_gej_impl_add_ge_var(p521_gej *r, const p521_ge
             } else {
                 p521_gej_set_infinity(r);
             }
+            p521_fe_clear(&z12);
+            p521_fe_clear(&u2);
+            p521_fe_clear(&s2);
+            p521_fe_clear(&h);
+            p521_fe_clear(&rr);
             return;
         }
         r->infinity = 0;
@@ -642,6 +647,17 @@ SECP256K1_INLINE static void p521_gej_impl_add_ge_var(p521_gej *r, const p521_ge
         p521_fe_add(&t2, &hh);
         p521_fe_sub(&r->z, &r->z, &t2, 2);
         p521_fe_normalize_weak(&r->z);
+        p521_fe_clear(&z12);
+        p521_fe_clear(&u2);
+        p521_fe_clear(&s2);
+        p521_fe_clear(&h);
+        p521_fe_clear(&hh);
+        p521_fe_clear(&i_fe);
+        p521_fe_clear(&j_fe);
+        p521_fe_clear(&rr);
+        p521_fe_clear(&v);
+        p521_fe_clear(&t1);
+        p521_fe_clear(&t2);
         return;
     }
 
