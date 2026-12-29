@@ -531,6 +531,7 @@ static void p521_scalar_negate(p521_scalar *r, const p521_scalar *a) {
         p521_u64_subb(&diff, &borrow, p521_sc_n[i], a->d[i], borrow);
         r->d[i] = diff & mask;
     }
+    vnonzero = 0;
     P521_SCALAR_VERIFY(r);
 }
 
@@ -563,6 +564,7 @@ static void p521_scalar_cmov(p521_scalar *r, const p521_scalar *a, int flag) {
     for (i = 0; i < 9; i++) {
         r->d[i] = (r->d[i] & mask0) | (a->d[i] & mask1);
     }
+    vflag = 0;
 }
 
 static void p521_scalar_half(p521_scalar *r, const p521_scalar *a) {
@@ -583,6 +585,7 @@ static void p521_scalar_half(p521_scalar *r, const p521_scalar *a) {
     }
     r->d[8] = t[8] >> 1;
     secp256k1_memclear_explicit(t, sizeof(t));
+    vodd = 0;
     P521_SCALAR_VERIFY(r);
 }
 
