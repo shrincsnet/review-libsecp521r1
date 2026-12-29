@@ -91,7 +91,7 @@ static int p521_sp_create_output_tweak(const secp521r1_context *ctx, p521_scalar
     unsigned char hash_ser[66];
     unsigned char k_serialized[4];
     p521_shake256 st;
-    int overflow;
+    int overflow, ret;
 
     secp256k1_write_be32(k_serialized, k);
     p521_shake256_v4_init(&st, "sp/sharedsecret", 15, 66);
@@ -100,18 +100,19 @@ static int p521_sp_create_output_tweak(const secp521r1_context *ctx, p521_scalar
     p521_shake256_v4_finish(&st, hash_ser, 66);
     hash_ser[0] &= 0x01;
 
-    /* Declassify hash_ser (t_k) because it is immediately consumed by
-     * variable-time p521_eckey_pubkey_tweak_add. */
-    secp521r1_declassify(ctx, hash_ser, sizeof(hash_ser));
-
     p521_scalar_set_b66(t_k_scalar, hash_ser, &overflow);
     secp256k1_memclear_explicit(hash_ser, sizeof(hash_ser));
-    return (int)(!p521_scalar_is_zero(t_k_scalar)) & (int)(!overflow);
+    /* t_k itself stays secret; only the (negligible-probability) validity flag is public. */
+    ret = (int)(!p521_scalar_is_zero(t_k_scalar)) & (int)(!overflow);
+    secp521r1_declassify(ctx, &ret, sizeof(ret));
+    return ret;
 }
 
 static int p521_sp_create_output_pubkey(const secp521r1_context *ctx, secp521r1_pubkey *output_pubkey, const unsigned char *shared_secret66, const secp521r1_pubkey *spend_pubkey, uint32_t k) {
     p521_ge output_ge;
+    p521_gej tweak_gej, sum_gej;
     p521_scalar t_k_scalar;
+    int is_inf;
 
     if (!p521_sp_create_output_tweak(ctx, &t_k_scalar, shared_secret66, k)) {
         p521_scalar_clear(&t_k_scalar);
@@ -122,7 +123,18 @@ static int p521_sp_create_output_pubkey(const secp521r1_context *ctx, secp521r1_
         p521_ge_clear(&output_ge);
         return 0;
     }
-    if (!p521_eckey_pubkey_tweak_add(&output_ge, &t_k_scalar)) {
+    /* Constant-time t_k*G, then add the public spend key and convert to affine
+     * with the constant-time inversion. */
+    p521_ecmult_gen(&ctx->ecmult_gen_ctx, &tweak_gej, &t_k_scalar);
+    p521_gej_add_ge_var(&sum_gej, &tweak_gej, &output_ge, NULL);
+    p521_gej_clear(&tweak_gej);
+    is_inf = p521_gej_is_infinity(&sum_gej);
+    secp521r1_declassify(ctx, &is_inf, sizeof(is_inf));
+    if (!is_inf) {
+        p521_ge_set_gej(&output_ge, &sum_gej);
+    }
+    p521_gej_clear(&sum_gej);
+    if (is_inf) {
         p521_scalar_clear(&t_k_scalar);
         p521_ge_clear(&output_ge);
         return 0;
@@ -460,7 +472,7 @@ enum { P521_SP_LABEL_BATCH_SIZE = 8 };
 static size_t p521_sp_check_label_batch(
     p521_ge *label_ge,
     const unsigned char **label_tweak,
-    const p521_gej *label_candidates_gej,
+    p521_gej *label_candidates_gej,
     size_t n_batch,
     size_t j_start,
     secp521r1_silentpayments_label_lookup label_lookup,
@@ -472,7 +484,10 @@ static size_t p521_sp_check_label_batch(
 
     VERIFY_CHECK(n_batch > 0 && n_batch <= P521_SP_LABEL_BATCH_SIZE);
     *label_tweak = NULL;
-    p521_ge_set_all_gej_var(label_candidates_ge, label_candidates_gej, n_batch);
+    /* Candidates are derived from the secret scan key: use constant-time inversion. */
+    for (i = 0; i < n_batch; i++) {
+        p521_ge_set_gej(&label_candidates_ge[i], &label_candidates_gej[i]);
+    }
     for (i = 0; i < n_batch; i++) {
         VERIFY_CHECK(!p521_ge_is_infinity(&label_candidates_ge[i]));
         p521_eckey_pubkey_serialize_packed(&label_candidates_ge[i], label_ser);
@@ -624,6 +639,8 @@ int secp521r1_silentpayments_recipient_scan_outputs(
             p521_sp_clear_found_outputs(found_outputs, k);
             return 0;
         }
+        /* The scan path uses variable-time tweak_add, so t_k is declassified here. */
+        secp521r1_declassify(ctx, &t_k_scalar, sizeof(t_k_scalar));
         if (!p521_eckey_pubkey_tweak_add(&unlabeled_output_ge, &t_k_scalar)) {
             p521_sp_scan_iter_clear(&t_k_scalar, &unlabeled_output_pk, &unlabeled_output_ge,
                                     &unlabeled_output_negated_ge, &label_ge, label_candidates_gej);
