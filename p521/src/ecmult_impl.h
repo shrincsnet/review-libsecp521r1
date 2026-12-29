@@ -571,6 +571,11 @@ static int p521_ecmult_strauss_batch(const secp256k1_callback *error_callback, s
     if (chunk == 0 || chunk > (size_t)P521_ECMULT_MAX_POINTS_PER_BATCH) {
         return 0;
     }
+    /* On 32-bit targets the points table byte count can exceed SIZE_MAX even
+     * below the point cap, so make sure the multiplication cannot wrap. */
+    if (chunk > ((size_t)-1) / ((size_t)ECMULT_TABLE_SIZE_A * sizeof(p521_ge))) {
+        return 0;
+    }
     cp = secp256k1_scratch_checkpoint(error_callback, scratch);
 
     pre = (p521_ge *)secp256k1_scratch_alloc(error_callback, scratch, chunk * (size_t)ECMULT_TABLE_SIZE_A * sizeof(p521_ge));
