@@ -341,8 +341,10 @@ static SECP256K1_INLINE void p521_fe_impl_cmov(p521_fe *r, const p521_fe *a, int
     volatile int vflag = flag;
     int i;
     SECP256K1_CHECKMEM_CHECK_VERIFY(r->n, sizeof(r->n));
-    mask0 = (uint64_t)vflag + ~((uint64_t)0);
-    mask1 = ~mask0;
+    /* Negate the 0/1 flag instead of adding all-ones to it, so narrow targets
+     * have no carry/compare on the flag that could become a branch. */
+    mask1 = (uint64_t)0 - (uint64_t)(vflag & 1);
+    mask0 = ~mask1;
     for (i = 0; i < 9; i++) {
         r->n[i] = (r->n[i] & mask0) | (a->n[i] & mask1);
     }
@@ -362,8 +364,10 @@ static SECP256K1_INLINE void p521_fe_storage_cmov(p521_fe_storage *r, const p521
     int i;
     VERIFY_CHECK(flag == 0 || flag == 1);
     SECP256K1_CHECKMEM_CHECK_VERIFY(r->n, sizeof(r->n));
-    mask0 = (uint64_t)vflag + ~((uint64_t)0);
-    mask1 = ~mask0;
+    /* Negate the 0/1 flag instead of adding all-ones to it, so narrow targets
+     * have no carry/compare on the flag that could become a branch. */
+    mask1 = (uint64_t)0 - (uint64_t)(vflag & 1);
+    mask0 = ~mask1;
     for (i = 0; i < 9; i++) {
         r->n[i] = (r->n[i] & mask0) | (a->n[i] & mask1);
     }
