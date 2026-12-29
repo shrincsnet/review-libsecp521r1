@@ -288,7 +288,7 @@ static void run_api_ctime_tests(secp521r1_context *ctx) {
     {
         unsigned char seed[64];
         secp521r1_hd_xpriv m, ch;
-        secp521r1_hd_xpub mp;
+        secp521r1_hd_xpub mp, cp;
         for (i = 0; i < 64; i++) seed[i] = (unsigned char)i;
         SECP256K1_CHECKMEM_UNDEFINE(seed, sizeof(seed));
         ret = secp521r1_hd_master(ctx, &m, seed, sizeof(seed));
@@ -298,7 +298,10 @@ static void run_api_ctime_tests(secp521r1_context *ctx) {
 
         ret = secp521r1_hd_xpub_from_xpriv(ctx, &mp, &m);
         SECP256K1_CHECKMEM_DEFINE(&ret, sizeof(ret));
-        SECP256K1_CHECKMEM_DEFINE(&mp, sizeof(mp));
+        CHECK(ret == 1);
+
+        ret = secp521r1_hd_derive_pub(ctx, &cp, &mp, 5U);
+        SECP256K1_CHECKMEM_DEFINE(&ret, sizeof(ret));
         CHECK(ret == 1);
 
         ret = secp521r1_hd_derive_priv(ctx, &ch, &m, (unsigned int)SECP521R1_HD_HARDENED_BIT | 7U);
