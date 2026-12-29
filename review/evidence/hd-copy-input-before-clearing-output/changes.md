@@ -1,0 +1,9 @@
+# Changes and sources — Copy HD inputs into locals before clearing outputs
+
+xpriv_seckey, xpriv_parse, xpub_parse and xpub_from_xpriv clear the output before reading and validating the input. If the buffers partly overlap, the clearing silently truncates the input, and the call can return 1 with a different or wrong key. The fix is to decode into locals first and write or zero the output only afterwards.
+
+| File | Reason | Findings |
+| --- | --- | --- |
+| `p521/src/modules/hd/main_impl.h` | Copy and validate the input into locals before clearing or writing the output in xpub_from_xpriv, xpriv_seckey, xpriv_parse and xpub_parse, clearing the output only on failure. | [FND-119281](https://shrincs.review/findings/FND-119281/) · [FND-121213](https://shrincs.review/findings/FND-121213/) · [FND-121216](https://shrincs.review/findings/FND-121216/) · [FND-121219](https://shrincs.review/findings/FND-121219/) · [FND-154100](https://shrincs.review/findings/FND-154100/) |
+| `p521/include/secp521r1_hd.h` | Document that partly overlapping outputs give either the correct result or a failure with a cleared output. | [FND-119281](https://shrincs.review/findings/FND-119281/) · [FND-121213](https://shrincs.review/findings/FND-121213/) · [FND-121216](https://shrincs.review/findings/FND-121216/) · [FND-121219](https://shrincs.review/findings/FND-121219/) · [FND-154100](https://shrincs.review/findings/FND-154100/) |
+| `p521/src/test_verify.c` | Add tests placing the output at offsets 80, 100 and 145 inside the input allocation for all four affected functions and checking the result equals the non-overlapping one. | [FND-119281](https://shrincs.review/findings/FND-119281/) · [FND-121213](https://shrincs.review/findings/FND-121213/) · [FND-121216](https://shrincs.review/findings/FND-121216/) · [FND-121219](https://shrincs.review/findings/FND-121219/) · [FND-154100](https://shrincs.review/findings/FND-154100/) |
