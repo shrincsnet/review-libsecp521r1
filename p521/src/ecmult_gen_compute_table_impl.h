@@ -7,6 +7,9 @@
 #ifndef P521_ECMULT_GEN_COMPUTE_TABLE_IMPL_H
 #define P521_ECMULT_GEN_COMPUTE_TABLE_IMPL_H
 
+#include <stdint.h>
+#include <stdlib.h>
+
 #include "ecmult_gen_compute_table.h"
 #include "group_impl.h"
 #include "field_impl.h"
@@ -24,6 +27,12 @@ static void p521_ecmult_gen_compute_table(p521_ge_storage *table, const p521_ge 
     size_t i;
 
     VERIFY_CHECK(teeth >= 1 && teeth <= 8);
+    /* On targets with a narrow size_t, total * sizeof(p521_gej) could wrap and
+     * lead to an undersized allocation. p521_gej is the larger of the two
+     * element types, so checking it covers both buffers. */
+    if (total > SIZE_MAX / sizeof(p521_gej)) {
+        abort();
+    }
     vs = (p521_gej *)checked_malloc(&default_error_callback, total * sizeof(p521_gej));
     va = (p521_ge *)checked_malloc(&default_error_callback, total * sizeof(p521_ge));
 
