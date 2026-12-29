@@ -187,7 +187,8 @@ def hash_to_scalar(tag: str, parts: Sequence[bytes]) -> int:
 # ---- Schnorr & Adaptor (Roasbeef libp521/v4) -------------------------------
 
 def schnorr_mask_secret(d: int, aux32: bytes) -> bytes:
-    assert len(aux32) == 32
+    if len(aux32) != 32:
+        raise ValueError("aux32 must be 32 bytes")
     sk = be66(d)
     mask = derive(SIZE, "schnorr/aux", [aux32])
     return bytes(a ^ b for a, b in zip(sk, mask))
@@ -273,7 +274,8 @@ def musig_keyagg(pks_enc: Sequence[bytes]):
     weights = []
     for idx, pk_enc in enumerate(pks_enc):
         pt = decode_packed(pk_enc)
-        assert pt is not None
+        if pt is None:
+            raise ValueError("invalid participant public key")
         if idx == 1:
             a = 1
         else:
@@ -295,9 +297,11 @@ def hd_split(label: str, parts: Sequence[bytes]) -> Tuple[int, bytes]:
 
 
 def hd_master(seed: bytes) -> Tuple[int, bytes]:
-    assert 32 <= len(seed) <= 64
+    if not (32 <= len(seed) <= 64):
+        raise ValueError("seed must be 32 to 64 bytes")
     d, cc = hd_split("hd/master", [seed])
-    assert d != 0
+    if d == 0:
+        raise ValueError("derived master key is zero")
     return d, cc
 
 
@@ -308,16 +312,19 @@ def hd_child_priv(d: int, cc: bytes, index: int) -> Tuple[int, bytes]:
         pk_enc = encode_packed(point_mul(G, d))
         t, new_cc = hd_split("hd/normal", [cc, pk_enc, struct.pack(">I", index)])
     child_d = (d + t) % N
-    assert child_d != 0
+    if child_d == 0:
+        raise ValueError("derived child key is zero")
     return child_d, new_cc
 
 
 def hd_child_pub(pt: Point, cc: bytes, index: int) -> Tuple[Point, bytes]:
-    assert index < (1 << 31)
+    if index >= (1 << 31):
+        raise ValueError("hardened index not allowed for public derivation")
     pk_enc = encode_packed(pt)
     t, new_cc = hd_split("hd/normal", [cc, pk_enc, struct.pack(">I", index)])
     child_pt = point_add(pt, point_mul(G, t))
-    assert child_pt is not None
+    if child_pt is None:
+        raise ValueError("derived child point is infinity")
     return child_pt, new_cc
 
 
@@ -387,6 +394,20 @@ def check_all() -> None:
     # Also check exceptional SSWU inputs u = +/-1/2 mod p (where Z * u^2 = -1, tv2 = 0).
     inv2 = (P + 1) // 2
     assert is_on_curve(swu_map(inv2)) and is_on_curve(swu_map(P - inv2))
+
+    # Input validation must raise ValueError (not assert), so it survives python3 -O.
+    def _rejects(fn, *args) -> bool:
+        try:
+            fn(*args)
+        except ValueError:
+            return True
+        return False
+
+    assert _rejects(schnorr_mask_secret, 1, b"\x00" * 31)
+    assert _rejects(hd_master, b"\x00" * 31)
+    assert _rejects(hd_master, b"\x00" * 65)
+    assert _rejects(hd_child_pub, G, b"\x00" * 64, 1 << 31)
+    assert _rejects(musig_keyagg, [encode_packed(G), b"\xff" * SIZE])
 
     # 2. Cross-check Roasbeef libp521/v4 packed66 vectors if present
     vec_dir = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "vectors", "roasbeef_packed66")
