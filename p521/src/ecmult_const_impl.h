@@ -55,6 +55,9 @@ static void p521_ecmult_const_table_get(p521_ge *r, const p521_ge *pre, unsigned
     p521_fe_negate(&neg_y, &r->y, 1);
     p521_fe_cmov(&r->y, &neg_y, (int)negative);
     p521_fe_clear(&neg_y);
+    /* negative is volatile, so this store cannot be optimized away. */
+    negative = 0;
+    secp256k1_memclear_explicit(&index, sizeof(index));
 }
 
 static void p521_ecmult_const(p521_gej *r, const p521_ge *a, const p521_scalar *q) {
