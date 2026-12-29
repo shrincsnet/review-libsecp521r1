@@ -204,6 +204,7 @@ static SECP256K1_INLINE void p521_scalar_cmov(p521_scalar *r, const p521_scalar 
     mask0 = vflag + ~((uint32_t)0);
     mask1 = ~mask0;
     *r = (*r & mask0) | (*a & mask1);
+    vflag = 0;
     P521_SCALAR_VERIFY(r);
 }
 
