@@ -237,6 +237,12 @@ static void run_field_tests(void) {
         p521_fe_mul(&prod, &x, &ix_ct);
         CHECK(p521_fe_equal(&prod, &p521_fe_one));
     }
+    /* 1c. Value 5 * 2^29 (limbs {0x60000000, 1} if mis-split into 30-bit limbs):
+     * is_square_var must agree with sqrt. */
+    memset(buf, 0, 66);
+    buf[62] = 0xa0;
+    CHECK(p521_fe_set_bytes_limit(&a, buf));
+    CHECK(p521_fe_is_square_var(&a) == p521_fe_sqrt(&r, &a));
     printf("  field tests passed.\n");
 }
 

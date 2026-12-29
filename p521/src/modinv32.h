@@ -38,7 +38,7 @@ static void p521_modinv32_var(p521_modinv32_signed30 *x, const p521_modinv32_mod
 static void p521_modinv32(p521_modinv32_signed30 *x, const p521_modinv32_modinfo *modinfo);
 
 /* Compute the Jacobi symbol for (x | modinfo->modulus). x must be coprime with modulus (and thus
- * cannot be 0, as modulus >= 3). All limbs of x must be non-negative. Returns 0 if the result
+ * cannot be 0, as modulus >= 3). All limbs of x must be in the range [0, 2^30). Returns 0 if the result
  * cannot be computed. */
 static int p521_jacobi32_maybe_var(const p521_modinv32_signed30 *x, const p521_modinv32_modinfo *modinfo);
 

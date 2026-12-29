@@ -516,9 +516,10 @@ static int p521_jacobi32_maybe_var(const p521_modinv32_signed30 *x, const p521_m
 #ifdef VERIFY
     {
         int32_t nonzero = 0;
-        /* The input limbs must all be non-negative, and x cannot be 0. */
+        /* The input limbs must all be in [0, 2^30), and x cannot be 0. */
         for (j = 0; j < P521_MODINV32_LIMBS; ++j) {
             VERIFY_CHECK(g.v[j] >= 0);
+            VERIFY_CHECK(g.v[j] <= (int32_t)(UINT32_MAX >> 2));
             nonzero |= g.v[j];
         }
         VERIFY_CHECK(nonzero != 0);
