@@ -143,11 +143,17 @@ SECP256K1_INLINE static void p521_fe_impl_add_int(p521_fe *r, int a) {
     r->n[0] += (uint32_t)a;
 }
 
+/* Return 1 if x != 0 and 0 otherwise, without comparisons that a compiler
+ * could turn into a secret-dependent branch. */
+SECP256K1_INLINE static uint32_t p521_fe32_nonzero(uint32_t x) {
+    return (x | ((uint32_t)0 - x)) >> 31;
+}
+
 SECP256K1_INLINE static int p521_fe_impl_is_zero(const p521_fe *a) {
     uint32_t acc = 0;
     int i;
     for (i = 0; i < 21; i++) acc |= a->n[i];
-    return acc == 0;
+    return (int)(p521_fe32_nonzero(acc) ^ 1U);
 }
 
 SECP256K1_INLINE static int p521_fe_impl_is_odd(const p521_fe *a) {
@@ -190,11 +196,14 @@ static void p521_fe_impl_set_bytes_mod(p521_fe *r, const unsigned char *a) {
 
 static int p521_fe_impl_set_bytes_limit(p521_fe *r, const unsigned char *a) {
     uint32_t all = P521_FE_M;
-    int i, overflow;
+    uint32_t overflow;
+    int i;
     p521_fe32_unpack_bytes(r->n, a);
     for (i = 0; i < 20; i++) all &= r->n[i];
-    overflow = (int)((a[0] >> 1) != 0) | ((int)(all == P521_FE_M) & (int)(r->n[20] == P521_FE_TOPM));
-    return !overflow;
+    overflow = p521_fe32_nonzero((uint32_t)(a[0] >> 1)) |
+               ((p521_fe32_nonzero(all ^ (uint32_t)P521_FE_M) ^ 1U) &
+                (p521_fe32_nonzero(r->n[20] ^ (uint32_t)P521_FE_TOPM) ^ 1U));
+    return (int)(overflow ^ 1U);
 }
 
 static void p521_fe_impl_get_bytes(unsigned char *r, const p521_fe *a) {

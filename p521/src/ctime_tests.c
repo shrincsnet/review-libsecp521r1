@@ -79,13 +79,33 @@ static void run_field_scalar_group_ctime_tests(void) {
     SECP256K1_CHECKMEM_DEFINE(&fe, sizeof(fe));
     SECP256K1_CHECKMEM_DEFINE(buf, sizeof(buf));
     {
-        unsigned char over_buf[66];
+        unsigned char over_buf[66], edge_buf[66];
+        int iz;
         memset(over_buf, 0xff, sizeof(over_buf));
         SECP256K1_CHECKMEM_UNDEFINE(over_buf, sizeof(over_buf));
         ok = p521_fe_set_bytes_limit(&fe, over_buf);
         SECP256K1_CHECKMEM_DEFINE(&ok, sizeof(ok));
         CHECK(!ok);
         p521_fe_set_bytes_mod(&fe, over_buf);
+        SECP256K1_CHECKMEM_DEFINE(&fe, sizeof(fe));
+
+        /* Exactly p (2^521 - 1) must be rejected by the limit parser. */
+        memset(edge_buf, 0xff, sizeof(edge_buf));
+        edge_buf[0] = 0x01;
+        SECP256K1_CHECKMEM_UNDEFINE(edge_buf, sizeof(edge_buf));
+        ok = p521_fe_set_bytes_limit(&fe, edge_buf);
+        SECP256K1_CHECKMEM_DEFINE(&ok, sizeof(ok));
+        CHECK(!ok);
+
+        /* Zero must parse and be reported as zero, branch-free in the secret. */
+        memset(edge_buf, 0, sizeof(edge_buf));
+        SECP256K1_CHECKMEM_UNDEFINE(edge_buf, sizeof(edge_buf));
+        ok = p521_fe_set_bytes_limit(&fe, edge_buf);
+        SECP256K1_CHECKMEM_DEFINE(&ok, sizeof(ok));
+        CHECK(ok);
+        iz = p521_fe_is_zero(&fe);
+        SECP256K1_CHECKMEM_DEFINE(&iz, sizeof(iz));
+        CHECK(iz == 1);
         SECP256K1_CHECKMEM_DEFINE(&fe, sizeof(fe));
     }
 
