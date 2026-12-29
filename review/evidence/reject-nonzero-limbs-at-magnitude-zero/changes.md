@@ -1,0 +1,9 @@
+# Changes and sources — Reject nonzero limbs on magnitude-0 elements in the field verifier
+
+The verifier currently admits normalized=1, magnitude=0 elements with limbs up to 2^58-1. Adding or subtracting at the maximum documented magnitudes then wraps silently by -2^64 mod p while still passing output VERIFY. Tighten the verifier in both backends and add regression checks for the wrapping cases.
+
+| File | Reason | Findings |
+| --- | --- | --- |
+| `p521/src/field_9x58_impl.h` | Use the element's magnitude as the limb multiplier for normalized elements so magnitude 0 forces zero limbs. | [FND-121131](https://shrincs.review/findings/FND-121131/) · [FND-122443](https://shrincs.review/findings/FND-122443/) · [FND-122847](https://shrincs.review/findings/FND-122847/) · [FND-144760](https://shrincs.review/findings/FND-144760/) · [FND-117542](https://shrincs.review/findings/FND-117542/) |
+| `p521/src/field_21x25_impl.h` | Same verifier tightening for the 21x25 backend. | [FND-121131](https://shrincs.review/findings/FND-121131/) · [FND-122443](https://shrincs.review/findings/FND-122443/) · [FND-122847](https://shrincs.review/findings/FND-122847/) · [FND-144760](https://shrincs.review/findings/FND-144760/) · [FND-117542](https://shrincs.review/findings/FND-117542/) |
+| `p521/src/tests.c` | Add add/sub/sub2 checks at maximum magnitudes combined with magnitude-0 inputs. | [FND-121131](https://shrincs.review/findings/FND-121131/) · [FND-122443](https://shrincs.review/findings/FND-122443/) · [FND-122847](https://shrincs.review/findings/FND-122847/) · [FND-144760](https://shrincs.review/findings/FND-144760/) |
