@@ -159,6 +159,35 @@ static void test_wycheproof_ecdh(const secp521r1_context *ctx) {
     printf("  Wycheproof ECDH: %d valid, %d invalid PASSED.\n", n_valid, n_invalid);
 }
 
+/* MuSig nonce parsers must work when the input buffer aliases the output nonce. */
+static void test_musig_nonce_parse_aliasing(const secp521r1_context *ctx) {
+    unsigned char sk[66], rand32[32], ser[132];
+    secp521r1_pubkey pk;
+    secp521r1_musig_secnonce sn;
+    secp521r1_musig_pubnonce pn, pn_ref, pn_alias;
+    secp521r1_musig_aggnonce agg_ref, agg_alias;
+
+    set_small_be66(sk, 0x5a5a5U);
+    memset(rand32, 0x37, sizeof(rand32));
+    CHECK(secp521r1_ec_pubkey_create(ctx, &pk, sk) == 1);
+    CHECK(secp521r1_musig_nonce_gen(ctx, &sn, &pn, rand32, sk, &pk, NULL, 0, NULL) == 1);
+    CHECK(secp521r1_musig_pubnonce_serialize(ctx, ser, &pn) == 1);
+
+    /* Public nonce: aliased parse equals non-aliased parse. */
+    CHECK(secp521r1_musig_pubnonce_parse(ctx, &pn_ref, ser) == 1);
+    memset(&pn_alias, 0, sizeof(pn_alias));
+    memcpy(pn_alias.data, ser, 132);
+    CHECK(secp521r1_musig_pubnonce_parse(ctx, &pn_alias, pn_alias.data) == 1);
+    CHECK(memcmp(&pn_alias, &pn_ref, sizeof(pn_ref)) == 0);
+
+    /* Aggregate nonce uses the same 132-byte layout. */
+    CHECK(secp521r1_musig_aggnonce_parse(ctx, &agg_ref, ser) == 1);
+    memset(&agg_alias, 0, sizeof(agg_alias));
+    memcpy(agg_alias.data, ser, 132);
+    CHECK(secp521r1_musig_aggnonce_parse(ctx, &agg_alias, agg_alias.data) == 1);
+    CHECK(memcmp(&agg_alias, &agg_ref, sizeof(agg_ref)) == 0);
+}
+
 /* 3. Roasbeef libp521/v4 packed66 vectors (HD + Schnorr + Adaptor + MuSig2 x 4). */
 static void test_roasbeef_vectors(const secp521r1_context *ctx) {
     unsigned char seed[64], sk3[66], sk5[66], out146[146], id32[32], pk66[66];
@@ -458,6 +487,7 @@ static void test_roasbeef_vectors(const secp521r1_context *ctx) {
             CHECK(memcmp(extracted, adap_sk, 66) == 0);
         }
     }
+    test_musig_nonce_parse_aliasing(ctx);
     printf("  Roasbeef libp521/v4 packed66 (all 57 vectors: HD, Schnorr, Adaptor, MuSig2 x4) PASSED.\n");
 }
 
