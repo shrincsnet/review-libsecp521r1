@@ -74,6 +74,10 @@ static void p521_gej_rescale(p521_gej *r, const p521_fe *s);
 static void p521_ge_to_bytes(unsigned char *buf, const p521_ge *a);
 static int p521_ge_from_bytes(p521_ge *r, const unsigned char *buf);
 static void p521_ge_to_bytes_ext(unsigned char *data, const p521_ge *ge);
+/* Decodes the extended 132-byte form (including the infinity sentinel). Only
+ * checks that coordinates are canonical field elements; it does NOT check the
+ * curve equation. Callers handling untrusted data must also call
+ * p521_ge_is_valid_var() on non-infinity results. */
 static int p521_ge_from_bytes_ext(p521_ge *ge, const unsigned char *data);
 
 #ifdef VERIFY
