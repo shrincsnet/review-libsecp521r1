@@ -345,6 +345,11 @@ static void p521_fe_to_signed30(p521_modinv32_signed30 *r, const p521_fe *a) {
 static void p521_fe_from_signed30(p521_fe *r, const p521_modinv32_signed30 *a) {
     uint64_t acc = 0;
     int bits = 0, in = 0, i;
+    /* Limbs must lie in [0,2^30), with the top limb in [0,2^11); negative values wrap to large unsigned. */
+    for (i = 0; i < 17; i++) {
+        VERIFY_CHECK(((uint32_t)a->v[i] >> 30) == 0);
+    }
+    VERIFY_CHECK(((uint32_t)a->v[17] >> 11) == 0);
     for (i = 0; i < 20; i++) {
         if (bits < 25) {
             acc |= ((uint64_t)(uint32_t)a->v[in++]) << bits;
