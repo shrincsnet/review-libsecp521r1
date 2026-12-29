@@ -23,6 +23,10 @@ typedef struct {
     unsigned char data[146];
 } secp521r1_hd_xpub;
 
+/* Note: the parse, xpub_from_xpriv and xpriv_seckey functions read and validate their
+ * whole input before writing the output, so a partly overlapping output buffer yields
+ * either the correct result or a failure with a cleared output. */
+
 /* Derive a master extended private key from a 32..64-byte seed. */
 SECP521R1_API SECP521R1_WARN_UNUSED_RESULT int secp521r1_hd_master(
     const secp521r1_context *ctx,
