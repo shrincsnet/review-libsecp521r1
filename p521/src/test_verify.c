@@ -159,6 +159,56 @@ static void test_wycheproof_ecdh(const secp521r1_context *ctx) {
     printf("  Wycheproof ECDH: %d valid, %d invalid PASSED.\n", n_valid, n_invalid);
 }
 
+static int buf_is_zero(const unsigned char *p, size_t n) {
+    size_t i;
+    for (i = 0; i < n; i++) {
+        if (p[i] != 0) return 0;
+    }
+    return 1;
+}
+
+/* HD functions must zero their outputs on every failure path, even when the
+ * illegal-argument callback returns. */
+static void test_hd_zero_output_on_failure(const secp521r1_context *ctx) {
+    int cnt = 0;
+    secp521r1_context *tmp = secp521r1_context_clone(ctx);
+    unsigned char out32[32], out146[146];
+    secp521r1_pubkey bad, pk;
+
+    CHECK(tmp != NULL);
+    secp521r1_context_set_illegal_callback(tmp, counting_illegal_cb, &cnt);
+
+    /* hd_key_id with a noncanonical / off-curve pubkey. */
+    memset(&bad, 0xff, sizeof(bad));
+    memset(out32, 0xa5, sizeof(out32));
+    CHECK(secp521r1_hd_key_id(tmp, out32, &bad) == 0);
+    CHECK(buf_is_zero(out32, sizeof(out32)));
+    CHECK(cnt > 0);
+
+    /* xpub_serialize with NULL xpub. */
+    cnt = 0;
+    memset(out146, 0xa5, sizeof(out146));
+    CHECK(secp521r1_hd_xpub_serialize(tmp, out146, NULL) == 0);
+    CHECK(buf_is_zero(out146, sizeof(out146)));
+    CHECK(cnt == 1);
+
+    /* xpriv_serialize with NULL xpriv. */
+    cnt = 0;
+    memset(out146, 0xa5, sizeof(out146));
+    CHECK(secp521r1_hd_xpriv_serialize(tmp, out146, NULL) == 0);
+    CHECK(buf_is_zero(out146, sizeof(out146)));
+    CHECK(cnt == 1);
+
+    /* xpub_pubkey with NULL xpub. */
+    cnt = 0;
+    memset(&pk, 0xa5, sizeof(pk));
+    CHECK(secp521r1_hd_xpub_pubkey(tmp, &pk, NULL) == 0);
+    CHECK(buf_is_zero((const unsigned char *)&pk, sizeof(pk)));
+    CHECK(cnt == 1);
+
+    secp521r1_context_destroy(tmp);
+}
+
 /* 3. Roasbeef libp521/v4 packed66 vectors (HD + Schnorr + Adaptor + MuSig2 x 4). */
 static void test_roasbeef_vectors(const secp521r1_context *ctx) {
     unsigned char seed[64], sk3[66], sk5[66], out146[146], id32[32], pk66[66];
@@ -458,6 +508,7 @@ static void test_roasbeef_vectors(const secp521r1_context *ctx) {
             CHECK(memcmp(extracted, adap_sk, 66) == 0);
         }
     }
+    test_hd_zero_output_on_failure(ctx);
     printf("  Roasbeef libp521/v4 packed66 (all 57 vectors: HD, Schnorr, Adaptor, MuSig2 x4) PASSED.\n");
 }
 
