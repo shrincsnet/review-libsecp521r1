@@ -100,6 +100,9 @@ static void p521_modinv32_normalize_30(p521_modinv32_signed30 *r, int32_t sign, 
         VERIFY_CHECK(v[i] >> 30 == 0);
     }
     secp256k1_memclear_explicit(v, sizeof(v));
+    cond_add = 0;
+    vcond_negate = 0;
+    cond_negate = 0;
     VERIFY_CHECK(p521_modinv32_mul_cmp_30(r, P521_MODINV32_LIMBS, &modinfo->modulus, 0) >= 0);
     VERIFY_CHECK(p521_modinv32_mul_cmp_30(r, P521_MODINV32_LIMBS, &modinfo->modulus, 1) < 0);
 }
