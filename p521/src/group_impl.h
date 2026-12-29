@@ -255,7 +255,10 @@ SECP256K1_INLINE static void p521_ge_impl_table_set_globalz(size_t len, p521_ge 
                 p521_fe_mul(&zs, &zs, &zr[i]);
             }
             i--;
-            p521_ge_set_ge_zinv(&a[i], &a[i], &zs);
+            /* Table entries can be infinity on tiny exhaustive-test curves; leave them as is. */
+            if (!a[i].infinity) {
+                p521_ge_set_ge_zinv(&a[i], &a[i], &zs);
+            }
         }
     }
 }
