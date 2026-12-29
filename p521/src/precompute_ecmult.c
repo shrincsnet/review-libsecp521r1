@@ -7,6 +7,10 @@
 #include <stdio.h>
 #include <stdlib.h>
 
+#ifdef EXHAUSTIVE_TEST_ORDER
+#  error "precompute_ecmult must not be built with EXHAUSTIVE_TEST_ORDER: it would emit synthetic off-curve points into the production tables"
+#endif
+
 #include "assumptions.h"
 #include "util.h"
 #include "field_impl.h"
@@ -77,6 +81,9 @@ int main(int argc, char **argv) {
     fprintf(fp, "p521_ge_storage p521_pre_g[ECMULT_TABLE_SIZE_G];\n");
     fprintf(fp, "p521_ge_storage p521_pre_g_261[ECMULT_TABLE_SIZE_G];\n");
     fprintf(fp, "#else\n");
+    fprintf(fp, "#if WINDOW_G != %d\n", WINDOW_G);
+    fprintf(fp, "#  error \"precomputed tables were generated for a different WINDOW_G\"\n");
+    fprintf(fp, "#endif\n");
     print_table(fp, "p521_pre_g", pre_g, table_size);
     fprintf(fp, "\n");
     print_table(fp, "p521_pre_g_261", pre_g_261, table_size);
