@@ -11,10 +11,15 @@
 
 /* Load secret scalar (optional, may be NULL) and public point from keypair.
  * On failure, *sk (if non-NULL) is cleared and *pk is left unspecified;
- * callers must not read *pk when this function returns 0. */
+ * callers must not read *pk when this function returns 0.
+ * Callers must pass non-NULL ctx, pk and keypair; only sk may be NULL. */
 static int secp521r1_keypair_load(const secp521r1_context *ctx, p521_scalar *sk, p521_ge *pk, const secp521r1_keypair *keypair) {
     secp521r1_pubkey pub;
     int ret;
+
+    VERIFY_CHECK(ctx != NULL);
+    ARG_CHECK(keypair != NULL);
+    ARG_CHECK(pk != NULL);
 
     memcpy(&pub.data[0], &keypair->data[66], 132);
     /* Public key half of a keypair is public; declassify before variable-time validation. */
