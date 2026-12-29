@@ -327,9 +327,13 @@ SECP256K1_INLINE static void p521_fe_inv_var(p521_fe *r, const p521_fe *x) {
 static int p521_fe_impl_is_square_var(const p521_fe *x);
 SECP256K1_INLINE static int p521_fe_is_square_var(const p521_fe *x) {
     int ret;
+    p521_fe tmp;
+    p521_fe root;
     P521_FE_VERIFY(x);
+    tmp = *x;
+    p521_fe_normalize_weak(&tmp);
     ret = p521_fe_impl_is_square_var(x);
-    VERIFY_CHECK(ret == 0 || ret == 1);
+    VERIFY_CHECK(ret == p521_fe_sqrt(&root, &tmp));
     return ret;
 }
 
