@@ -353,7 +353,12 @@ static SECP256K1_INLINE void p521_fe_impl_to_storage(p521_fe_storage *r, const p
 }
 
 static SECP256K1_INLINE void p521_fe_impl_from_storage(p521_fe *r, const p521_fe_storage *a) {
-    p521_fe_unpack_words(r->n, a->n);
+    uint64_t w[9];
+    int i;
+    /* Read every storage word first so r and a may overlap. */
+    for (i = 0; i < 9; i++) w[i] = a->n[i];
+    p521_fe_unpack_words(r->n, w);
+    secp256k1_memclear_explicit(w, sizeof(w));
 }
 
 static SECP256K1_INLINE void p521_fe_storage_cmov(p521_fe_storage *r, const p521_fe_storage *a, int flag) {

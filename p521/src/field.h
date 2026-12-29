@@ -115,6 +115,8 @@ static void p521_fe_inv(p521_fe *r, const p521_fe *a);
 static void p521_fe_inv_var(p521_fe *r, const p521_fe *a);
 static int p521_fe_is_square_var(const p521_fe *x);
 static void p521_fe_to_storage(p521_fe_storage *r, const p521_fe *a);
+/* The storage object may overlap the output field element; all storage words
+ * are read before any limb is written. Bits above bit 520 in the storage are ignored. */
 static void p521_fe_from_storage(p521_fe *r, const p521_fe_storage *a);
 static void p521_fe_storage_cmov(p521_fe_storage *r, const p521_fe_storage *a, int flag);
 static void p521_fe_cmov(p521_fe *r, const p521_fe *a, int flag);

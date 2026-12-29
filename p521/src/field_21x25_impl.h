@@ -292,11 +292,14 @@ static void p521_fe_impl_to_storage(p521_fe_storage *r, const p521_fe *a) {
 }
 
 static void p521_fe_impl_from_storage(p521_fe *r, const p521_fe_storage *a) {
+    uint32_t s[17];
     uint64_t acc = 0;
     int bits = 0, w = 0, i;
+    /* Read every storage word first so r and a may overlap. */
+    for (i = 0; i < 17; i++) s[i] = a->n[i];
     for (i = 0; i < 20; i++) {
         if (bits < 25) {
-            acc |= ((uint64_t)a->n[w++]) << bits;
+            acc |= ((uint64_t)s[w++]) << bits;
             bits += 32;
         }
         r->n[i] = (uint32_t)(acc & P521_FE_M);
@@ -304,9 +307,10 @@ static void p521_fe_impl_from_storage(p521_fe *r, const p521_fe_storage *a) {
         bits -= 25;
     }
     if (w < 17) {
-        acc |= ((uint64_t)a->n[w++]) << bits;
+        acc |= ((uint64_t)s[w++]) << bits;
     }
     r->n[20] = (uint32_t)(acc & P521_FE_TOPM);
+    secp256k1_memclear_explicit(s, sizeof(s));
 }
 
 static SECP256K1_INLINE void p521_fe_storage_cmov(p521_fe_storage *r, const p521_fe_storage *a, int flag) {
