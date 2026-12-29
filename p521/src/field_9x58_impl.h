@@ -41,152 +41,108 @@ static void p521_fe_impl_get_bounds(p521_fe *r, int m) {
 }
 
 static void p521_fe_impl_normalize(p521_fe *r) {
-    uint64_t t0 = r->n[0], t1 = r->n[1], t2 = r->n[2], t3 = r->n[3], t4 = r->n[4];
-    uint64_t t5 = r->n[5], t6 = r->n[6], t7 = r->n[7], t8 = r->n[8];
-    uint64_t m, x;
+    uint64_t t[9], m, x;
+    int i;
+    for (i = 0; i < 9; i++) t[i] = r->n[i];
 
     /* First pass: fold bits above 521 (2^521 == 1 mod p) and carry once. */
-    x = t8 >> 57; t8 &= P521_FE_TOPM;
-    t0 += x;
-    t1 += (t0 >> 58); t0 &= P521_FE_M; m = t0;
-    t2 += (t1 >> 58); t1 &= P521_FE_M; m &= t1;
-    t3 += (t2 >> 58); t2 &= P521_FE_M; m &= t2;
-    t4 += (t3 >> 58); t3 &= P521_FE_M; m &= t3;
-    t5 += (t4 >> 58); t4 &= P521_FE_M; m &= t4;
-    t6 += (t5 >> 58); t5 &= P521_FE_M; m &= t5;
-    t7 += (t6 >> 58); t6 &= P521_FE_M; m &= t6;
-    t8 += (t7 >> 58); t7 &= P521_FE_M; m &= t7;
+    x = t[8] >> 57; t[8] &= P521_FE_TOPM;
+    t[0] += x;
+    m = P521_FE_M;
+    for (i = 0; i < 8; i++) {
+        t[i + 1] += t[i] >> 58;
+        t[i] &= P521_FE_M;
+        m &= t[i];
+    }
 
-    /* At most a single carry at bit 57 of t8 (total < 2*p). */
-    VERIFY_CHECK((t8 >> 58) == 0);
+    /* At most a single carry at bit 57 of t[8] (total < 2*p). */
+    VERIFY_CHECK((t[8] >> 58) == 0);
 
-    /* T >= p = 2^521 - 1 iff (t8 >> 57) != 0 OR (t8 == TOPM && m == M). */
-    x = (t8 >> 57) | (uint64_t)((int)(t8 == P521_FE_TOPM) & (int)(m == P521_FE_M));
+    /* T >= p = 2^521 - 1 iff (t[8] >> 57) != 0 OR (t[8] == TOPM && m == M). */
+    x = (t[8] >> 57) | (uint64_t)((int)(t[8] == P521_FE_TOPM) & (int)(m == P521_FE_M));
 
     /* Constant-time final reduction: T - (2^521 - 1) = (T + 1) - 2^521. */
-    t0 += x;
-    t1 += (t0 >> 58); t0 &= P521_FE_M;
-    t2 += (t1 >> 58); t1 &= P521_FE_M;
-    t3 += (t2 >> 58); t2 &= P521_FE_M;
-    t4 += (t3 >> 58); t3 &= P521_FE_M;
-    t5 += (t4 >> 58); t4 &= P521_FE_M;
-    t6 += (t5 >> 58); t5 &= P521_FE_M;
-    t7 += (t6 >> 58); t6 &= P521_FE_M;
-    t8 += (t7 >> 58); t7 &= P521_FE_M;
+    t[0] += x;
+    for (i = 0; i < 8; i++) {
+        t[i + 1] += t[i] >> 58;
+        t[i] &= P521_FE_M;
+    }
 
-    VERIFY_CHECK((t8 >> 57) == x);
-    t8 &= P521_FE_TOPM;
+    VERIFY_CHECK((t[8] >> 57) == x);
+    t[8] &= P521_FE_TOPM;
 
-    r->n[0] = t0; r->n[1] = t1; r->n[2] = t2; r->n[3] = t3; r->n[4] = t4;
-    r->n[5] = t5; r->n[6] = t6; r->n[7] = t7; r->n[8] = t8;
+    for (i = 0; i < 9; i++) r->n[i] = t[i];
+    secp256k1_memclear_explicit(t, sizeof(t));
 }
 
 static void p521_fe_impl_normalize_weak(p521_fe *r) {
-    uint64_t t0 = r->n[0], t1 = r->n[1], t2 = r->n[2], t3 = r->n[3], t4 = r->n[4];
-    uint64_t t5 = r->n[5], t6 = r->n[6], t7 = r->n[7], t8 = r->n[8];
-    uint64_t x = t8 >> 57; t8 &= P521_FE_TOPM;
+    uint64_t t[9], x;
+    int i;
+    for (i = 0; i < 9; i++) t[i] = r->n[i];
+    x = t[8] >> 57; t[8] &= P521_FE_TOPM;
 
-    t0 += x;
-    t1 += (t0 >> 58); t0 &= P521_FE_M;
-    t2 += (t1 >> 58); t1 &= P521_FE_M;
-    t3 += (t2 >> 58); t2 &= P521_FE_M;
-    t4 += (t3 >> 58); t3 &= P521_FE_M;
-    t5 += (t4 >> 58); t4 &= P521_FE_M;
-    t6 += (t5 >> 58); t5 &= P521_FE_M;
-    t7 += (t6 >> 58); t6 &= P521_FE_M;
-    t8 += (t7 >> 58); t7 &= P521_FE_M;
+    t[0] += x;
+    for (i = 0; i < 8; i++) {
+        t[i + 1] += t[i] >> 58;
+        t[i] &= P521_FE_M;
+    }
 
-    r->n[0] = t0; r->n[1] = t1; r->n[2] = t2; r->n[3] = t3; r->n[4] = t4;
-    r->n[5] = t5; r->n[6] = t6; r->n[7] = t7; r->n[8] = t8;
+    for (i = 0; i < 9; i++) r->n[i] = t[i];
+    secp256k1_memclear_explicit(t, sizeof(t));
 }
 
 static void p521_fe_impl_normalize_var(p521_fe *r) {
-    uint64_t t0 = r->n[0], t1 = r->n[1], t2 = r->n[2], t3 = r->n[3], t4 = r->n[4];
-    uint64_t t5 = r->n[5], t6 = r->n[6], t7 = r->n[7], t8 = r->n[8];
-    uint64_t m, x;
+    uint64_t t[9], m, x;
+    int i;
+    for (i = 0; i < 9; i++) t[i] = r->n[i];
 
-    x = t8 >> 57; t8 &= P521_FE_TOPM;
-    t0 += x;
-    t1 += (t0 >> 58); t0 &= P521_FE_M; m = t0;
-    t2 += (t1 >> 58); t1 &= P521_FE_M; m &= t1;
-    t3 += (t2 >> 58); t2 &= P521_FE_M; m &= t2;
-    t4 += (t3 >> 58); t3 &= P521_FE_M; m &= t3;
-    t5 += (t4 >> 58); t4 &= P521_FE_M; m &= t4;
-    t6 += (t5 >> 58); t5 &= P521_FE_M; m &= t5;
-    t7 += (t6 >> 58); t6 &= P521_FE_M; m &= t6;
-    t8 += (t7 >> 58); t7 &= P521_FE_M; m &= t7;
-
-    VERIFY_CHECK((t8 >> 58) == 0);
-
-    if ((t8 >> 57) != 0 || ((t8 == P521_FE_TOPM) && (m == P521_FE_M))) {
-        t0 += 1;
-        t1 += (t0 >> 58); t0 &= P521_FE_M;
-        t2 += (t1 >> 58); t1 &= P521_FE_M;
-        t3 += (t2 >> 58); t2 &= P521_FE_M;
-        t4 += (t3 >> 58); t3 &= P521_FE_M;
-        t5 += (t4 >> 58); t4 &= P521_FE_M;
-        t6 += (t5 >> 58); t5 &= P521_FE_M;
-        t7 += (t6 >> 58); t6 &= P521_FE_M;
-        t8 += (t7 >> 58); t7 &= P521_FE_M;
-        VERIFY_CHECK((t8 >> 57) == 1);
-        t8 &= P521_FE_TOPM;
+    x = t[8] >> 57; t[8] &= P521_FE_TOPM;
+    t[0] += x;
+    m = P521_FE_M;
+    for (i = 0; i < 8; i++) {
+        t[i + 1] += t[i] >> 58;
+        t[i] &= P521_FE_M;
+        m &= t[i];
     }
 
-    r->n[0] = t0; r->n[1] = t1; r->n[2] = t2; r->n[3] = t3; r->n[4] = t4;
-    r->n[5] = t5; r->n[6] = t6; r->n[7] = t7; r->n[8] = t8;
+    VERIFY_CHECK((t[8] >> 58) == 0);
+
+    if ((t[8] >> 57) != 0 || ((t[8] == P521_FE_TOPM) && (m == P521_FE_M))) {
+        t[0] += 1;
+        for (i = 0; i < 8; i++) {
+            t[i + 1] += t[i] >> 58;
+            t[i] &= P521_FE_M;
+        }
+        VERIFY_CHECK((t[8] >> 57) == 1);
+        t[8] &= P521_FE_TOPM;
+    }
+
+    for (i = 0; i < 9; i++) r->n[i] = t[i];
+    secp256k1_memclear_explicit(t, sizeof(t));
 }
 
 static int p521_fe_impl_normalizes_to_zero(const p521_fe *r) {
-    uint64_t t0 = r->n[0], t1 = r->n[1], t2 = r->n[2], t3 = r->n[3], t4 = r->n[4];
-    uint64_t t5 = r->n[5], t6 = r->n[6], t7 = r->n[7], t8 = r->n[8];
-    uint64_t z0, z1, x;
+    uint64_t t[9], z0 = 0, z1 = P521_FE_M, x;
+    int i, ret;
+    for (i = 0; i < 9; i++) t[i] = r->n[i];
 
-    x = t8 >> 57; t8 &= P521_FE_TOPM;
-    t0 += x;
-    t1 += (t0 >> 58); t0 &= P521_FE_M; z0 = t0; z1 = t0;
-    t2 += (t1 >> 58); t1 &= P521_FE_M; z0 |= t1; z1 &= t1;
-    t3 += (t2 >> 58); t2 &= P521_FE_M; z0 |= t2; z1 &= t2;
-    t4 += (t3 >> 58); t3 &= P521_FE_M; z0 |= t3; z1 &= t3;
-    t5 += (t4 >> 58); t4 &= P521_FE_M; z0 |= t4; z1 &= t4;
-    t6 += (t5 >> 58); t5 &= P521_FE_M; z0 |= t5; z1 &= t5;
-    t7 += (t6 >> 58); t6 &= P521_FE_M; z0 |= t6; z1 &= t6;
-    t8 += (t7 >> 58); t7 &= P521_FE_M; z0 |= t7; z1 &= t7;
-    z0 |= t8;
+    x = t[8] >> 57; t[8] &= P521_FE_TOPM;
+    t[0] += x;
+    for (i = 0; i < 8; i++) {
+        t[i + 1] += t[i] >> 58;
+        t[i] &= P521_FE_M;
+        z0 |= t[i];
+        z1 &= t[i];
+    }
+    z0 |= t[8];
 
-    return (int)(z0 == 0) | ((int)(z1 == P521_FE_M) & (int)(t8 == P521_FE_TOPM));
+    ret = (int)(z0 == 0) | ((int)(z1 == P521_FE_M) & (int)(t[8] == P521_FE_TOPM));
+    secp256k1_memclear_explicit(t, sizeof(t));
+    return ret;
 }
 
 static int p521_fe_impl_normalizes_to_zero_var(const p521_fe *r) {
-    uint64_t t0, t1, t2, t3, t4, t5, t6, t7, t8;
-    uint64_t z0, z1, x;
-
-    t0 = r->n[0];
-    t8 = r->n[8];
-    x = t8 >> 57;
-    t0 += x;
-    z0 = t0 & P521_FE_M;
-    z1 = z0 ^ P521_FE_M;
-    /* Fast reject on lowest limb. */
-    if ((int)(z0 != 0) & (int)(z1 != 0)) {
-        return 0;
-    }
-
-    t1 = r->n[1]; t2 = r->n[2]; t3 = r->n[3]; t4 = r->n[4];
-    t5 = r->n[5]; t6 = r->n[6]; t7 = r->n[7];
-    t8 &= P521_FE_TOPM;
-
-    t1 += (t0 >> 58);
-    t2 += (t1 >> 58); t1 &= P521_FE_M; z0 |= t1; z1 |= t1 ^ P521_FE_M;
-    t3 += (t2 >> 58); t2 &= P521_FE_M; z0 |= t2; z1 |= t2 ^ P521_FE_M;
-    t4 += (t3 >> 58); t3 &= P521_FE_M; z0 |= t3; z1 |= t3 ^ P521_FE_M;
-    t5 += (t4 >> 58); t4 &= P521_FE_M; z0 |= t4; z1 |= t4 ^ P521_FE_M;
-    t6 += (t5 >> 58); t5 &= P521_FE_M; z0 |= t5; z1 |= t5 ^ P521_FE_M;
-    t7 += (t6 >> 58); t6 &= P521_FE_M; z0 |= t6; z1 |= t6 ^ P521_FE_M;
-    t8 += (t7 >> 58); t7 &= P521_FE_M; z0 |= t7; z1 |= t7 ^ P521_FE_M;
-    z0 |= t8;
-    z1 |= t8 ^ P521_FE_TOPM;
-
-    return (int)(z0 == 0) | (int)(z1 == 0);
+    return p521_fe_impl_normalizes_to_zero(r);
 }
 
 SECP256K1_INLINE static void p521_fe_impl_set_int(p521_fe *r, int a) {
@@ -441,23 +397,18 @@ static int p521_fe_impl_is_square_var(const p521_fe *x) {
 }
 
 static void p521_fe_impl_half(p521_fe *r) {
-    uint64_t t0 = r->n[0], t1 = r->n[1], t2 = r->n[2], t3 = r->n[3], t4 = r->n[4];
-    uint64_t t5 = r->n[5], t6 = r->n[6], t7 = r->n[7], t8 = r->n[8];
-    uint64_t mask = -(t0 & 1);
+    uint64_t t[9];
+    uint64_t mask = -(r->n[0] & 1);
     uint64_t one = P521_FE_M & mask;
-    t0 += one; t1 += one; t2 += one; t3 += one;
-    t4 += one; t5 += one; t6 += one; t7 += one;
-    t8 += P521_FE_TOPM & mask;
-    VERIFY_CHECK((t0 & 1) == 0);
-    r->n[0] = (t0 >> 1) + ((t1 & 1) << 57);
-    r->n[1] = (t1 >> 1) + ((t2 & 1) << 57);
-    r->n[2] = (t2 >> 1) + ((t3 & 1) << 57);
-    r->n[3] = (t3 >> 1) + ((t4 & 1) << 57);
-    r->n[4] = (t4 >> 1) + ((t5 & 1) << 57);
-    r->n[5] = (t5 >> 1) + ((t6 & 1) << 57);
-    r->n[6] = (t6 >> 1) + ((t7 & 1) << 57);
-    r->n[7] = (t7 >> 1) + ((t8 & 1) << 57);
-    r->n[8] =  t8 >> 1;
+    int i;
+    for (i = 0; i < 8; i++) t[i] = r->n[i] + one;
+    t[8] = r->n[8] + (P521_FE_TOPM & mask);
+    VERIFY_CHECK((t[0] & 1) == 0);
+    for (i = 0; i < 8; i++) {
+        r->n[i] = (t[i] >> 1) + ((t[i + 1] & 1) << 57);
+    }
+    r->n[8] = t[8] >> 1;
+    secp256k1_memclear_explicit(t, sizeof(t));
 }
 
 #endif /* P521_FIELD_REPR_IMPL_H */
