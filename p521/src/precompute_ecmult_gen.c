@@ -6,6 +6,7 @@
 
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 
 #include "assumptions.h"
 #include "util.h"
@@ -37,14 +38,27 @@ static void print_fe32(FILE *fp, const p521_fe_storage *f) {
 int main(int argc, char **argv) {
     const char *out_path = (argc > 1) ? argv[1] : "src/precomputed_ecmult_gen.c";
     FILE *fp;
+    char *tmp_path;
+    size_t out_len;
+    int err;
     int b, p;
     p521_ge_storage table[COMB_BLOCKS][COMB_POINTS];
 
     p521_ecmult_gen_compute_table(&table[0][0], &p521_ge_const_g, COMB_BLOCKS, COMB_TEETH, COMB_SPACING);
 
-    fp = fopen(out_path, "w");
+    out_len = strlen(out_path);
+    tmp_path = (char *)malloc(out_len + 5);
+    if (tmp_path == NULL) {
+        fprintf(stderr, "out of memory\n");
+        return 1;
+    }
+    memcpy(tmp_path, out_path, out_len);
+    memcpy(tmp_path + out_len, ".tmp", 5);
+
+    fp = fopen(tmp_path, "w");
     if (fp == NULL) {
-        fprintf(stderr, "cannot open %s for writing\n", out_path);
+        fprintf(stderr, "cannot open %s for writing\n", tmp_path);
+        free(tmp_path);
         return 1;
     }
 
@@ -69,6 +83,25 @@ int main(int argc, char **argv) {
     fprintf(fp, "};\n");
     fprintf(fp, "#endif\n");
 
-    fclose(fp);
+    err = (ferror(fp) != 0);
+    if (fflush(fp) != 0) {
+        err = 1;
+    }
+    if (fclose(fp) != 0) {
+        err = 1;
+    }
+    if (err) {
+        fprintf(stderr, "error writing %s\n", tmp_path);
+        remove(tmp_path);
+        free(tmp_path);
+        return 1;
+    }
+    if (rename(tmp_path, out_path) != 0) {
+        fprintf(stderr, "cannot rename %s to %s\n", tmp_path, out_path);
+        remove(tmp_path);
+        free(tmp_path);
+        return 1;
+    }
+    free(tmp_path);
     return 0;
 }
