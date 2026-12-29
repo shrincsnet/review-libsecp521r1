@@ -12,7 +12,8 @@
 typedef struct {
     uint64_t s[8];
     unsigned char buf[128];
-    uint64_t bytes;
+    uint64_t bytes;     /* low 64 bits of the total message length in bytes */
+    uint64_t bytes_hi;  /* high 64 bits of the total message length in bytes */
 } p521_sha512;
 
 typedef struct {
