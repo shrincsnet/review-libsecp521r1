@@ -240,13 +240,17 @@ static void p521_scalar_set_int(p521_scalar *r, unsigned int v) {
 }
 
 static void p521_scalar_get_b66(unsigned char *bin, const p521_scalar *a) {
+    unsigned char buf[66];
     int i;
     P521_SCALAR_VERIFY(a);
-    bin[0] = (unsigned char)((a->d[8] >> 8) & 0xffU);
-    bin[1] = (unsigned char)(a->d[8] & 0xffU);
+    /* Build the output locally so that bin may overlap a. */
+    buf[0] = (unsigned char)((a->d[8] >> 8) & 0xffU);
+    buf[1] = (unsigned char)(a->d[8] & 0xffU);
     for (i = 0; i < 8; i++) {
-        secp256k1_write_be64(bin + 2 + 8 * (7 - i), a->d[i]);
+        secp256k1_write_be64(buf + 2 + 8 * (7 - i), a->d[i]);
     }
+    memcpy(bin, buf, sizeof(buf));
+    secp256k1_memclear_explicit(buf, sizeof(buf));
 }
 
 static int p521_scalar_add(p521_scalar *r, const p521_scalar *a, const p521_scalar *b) {
