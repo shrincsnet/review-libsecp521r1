@@ -616,6 +616,7 @@ int secp521r1_silentpayments_recipient_scan_outputs(
         const unsigned char *label_tweak = NULL;
         p521_ge label_ge;
         size_t j;
+        int unlabeled_is_inf;
 
         if (!p521_sp_create_output_tweak(ctx, &t_k_scalar, shared_secret, k)) {
             p521_sp_scan_iter_clear(&t_k_scalar, &unlabeled_output_pk, &unlabeled_output_ge,
@@ -624,19 +625,18 @@ int secp521r1_silentpayments_recipient_scan_outputs(
             p521_sp_clear_found_outputs(found_outputs, k);
             return 0;
         }
-        if (!p521_eckey_pubkey_tweak_add(&unlabeled_output_ge, &t_k_scalar)) {
-            p521_sp_scan_iter_clear(&t_k_scalar, &unlabeled_output_pk, &unlabeled_output_ge,
-                                    &unlabeled_output_negated_ge, &label_ge, label_candidates_gej);
-            secp256k1_memclear_explicit(shared_secret, sizeof(shared_secret));
-            p521_sp_clear_found_outputs(found_outputs, k);
-            return 0;
+        /* If spend_pubkey + t_k*G is infinity there is no unlabeled output for
+         * this k, but a labeled output (equal to the label itself) is still
+         * possible, so only skip the unlabeled comparison. */
+        unlabeled_is_inf = !p521_eckey_pubkey_tweak_add(&unlabeled_output_ge, &t_k_scalar);
+        if (!unlabeled_is_inf) {
+            p521_ge_neg(&unlabeled_output_negated_ge, &unlabeled_output_ge);
+            secp521r1_pubkey_save(&unlabeled_output_pk, &unlabeled_output_ge);
         }
-        p521_ge_neg(&unlabeled_output_negated_ge, &unlabeled_output_ge);
-        secp521r1_pubkey_save(&unlabeled_output_pk, &unlabeled_output_ge);
 
         found_idx = SIZE_MAX;
         for (j = 0; j < n_tx_outputs; j++) {
-            if (secp521r1_ec_pubkey_cmp(ctx, &unlabeled_output_pk, tx_outputs[j]) == 0) {
+            if (!unlabeled_is_inf && secp521r1_ec_pubkey_cmp(ctx, &unlabeled_output_pk, tx_outputs[j]) == 0) {
                 label_tweak = NULL;
                 found_idx = j;
                 if (label_batch_idx > 0) {
@@ -660,7 +660,7 @@ int secp521r1_silentpayments_recipient_scan_outputs(
                 (void)loaded;
 #endif
                 p521_gej_set_ge(&tx_output_gej, &tx_output_ge);
-                p521_gej_add_ge_var(&label_candidates_gej[label_batch_idx],
+                if (unlabeled_is_inf) label_candidates_gej[label_batch_idx] = tx_output_gej; else p521_gej_add_ge_var(&label_candidates_gej[label_batch_idx],
                                          &tx_output_gej, &unlabeled_output_negated_ge, NULL);
                 label_batch_idx++;
                 if (label_batch_idx == P521_SP_LABEL_BATCH_SIZE || j == (n_tx_outputs - 1)) {

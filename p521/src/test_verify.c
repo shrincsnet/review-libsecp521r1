@@ -545,6 +545,58 @@ static void test_silentpayments(const secp521r1_context *ctx) {
         CHECK(secp521r1_ec_pubkey_cmp(ctx, &chk1, &fo1.output) == 0);
     }
 
+    /* Scanning must not fail when spend_pubkey + t_0*G is the point at infinity:
+     * a labeled output (equal to the label point) must still be found. */
+    {
+        static const char order_tail_hex[] = "FA51868783BF2F966B7FCC0148F709A5D03BB5C9B8899C47AEBB6FB71E91386409";
+        unsigned char order[66], neg_sk[66], tmp_sk[66];
+        secp521r1_pubkey inf_spend_pk, inf_labeled_pk, inf_out, inf_chk;
+        secp521r1_pubkey *inf_outs[1];
+        secp521r1_silentpayments_recipient inf_r;
+        const secp521r1_silentpayments_recipient *inf_recs[1];
+        secp521r1_silentpayments_found_output inf_fo;
+        secp521r1_silentpayments_found_output *inf_fos[1];
+        const secp521r1_pubkey *inf_tx[1];
+        uint32_t inf_n = 0;
+        int borrow = 0;
+        int bi;
+
+        /* neg_sk = n - t_0, where t_0 is the k = 0 tweak found above. */
+        order[0] = 0x01;
+        memset(order + 1, 0xFF, 32);
+        hex_to_bytes(order + 33, order_tail_hex, 33);
+        for (bi = 65; bi >= 0; bi--) {
+            int d = (int)order[bi] - (int)fo0.tweak[bi] - borrow;
+            borrow = (d < 0);
+            if (d < 0) d += 256;
+            neg_sk[bi] = (unsigned char)d;
+        }
+        CHECK(secp521r1_ec_seckey_verify(ctx, neg_sk) == 1);
+        CHECK(secp521r1_ec_pubkey_create(ctx, &inf_spend_pk, neg_sk) == 1);
+        CHECK(secp521r1_silentpayments_recipient_create_labeled_spend_pubkey(ctx, &inf_labeled_pk, &inf_spend_pk, &lbl) == 1);
+
+        inf_r.scan_pubkey = scan_pk;
+        inf_r.spend_pubkey = inf_labeled_pk;
+        inf_r.index = 0;
+        inf_recs[0] = &inf_r;
+        inf_outs[0] = &inf_out;
+        CHECK(secp521r1_silentpayments_sender_create_outputs(ctx, inf_outs, inf_recs, 1, outpoint, kps, 1, sks, 1) == 1);
+
+        inf_tx[0] = &inf_out;
+        inf_fos[0] = &inf_fo;
+        CHECK(secp521r1_silentpayments_recipient_scan_outputs(ctx, inf_fos, &inf_n, inf_tx, 1, scan_sk, &ps, &inf_spend_pk, sp_test_lookup, &lcache) == 1);
+        CHECK(inf_n == 1);
+        CHECK(inf_fo.found_with_label == 1);
+        CHECK(memcmp(&inf_fo.label, &lbl, sizeof(lbl)) == 0);
+        CHECK(secp521r1_ec_pubkey_cmp(ctx, &inf_fo.output, &inf_out) == 0);
+
+        /* The reported tweak must yield the spending key of the found output. */
+        memcpy(tmp_sk, neg_sk, 66);
+        CHECK(secp521r1_ec_seckey_tweak_add(ctx, tmp_sk, inf_fo.tweak) == 1);
+        CHECK(secp521r1_ec_pubkey_create(ctx, &inf_chk, tmp_sk) == 1);
+        CHECK(secp521r1_ec_pubkey_cmp(ctx, &inf_chk, &inf_out) == 0);
+    }
+
     /* Verify scanning > RECIPIENT_GROUP_LIMIT (2323) outputs finds a match at index 2323. */
     {
         size_t n_big = (size_t)SECP521R1_SILENTPAYMENTS_RECIPIENT_GROUP_LIMIT + 1;
