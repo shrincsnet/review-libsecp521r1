@@ -34,6 +34,16 @@ endif
 endif
 endif
 
+# Every distinct configuration (compiler, flags, window size, modules) gets its
+# own output directory, so objects and generated tables built with one set of
+# options are never reused by a build with different options.
+SQUOTE := '
+BUILD_FLAGS := $(strip $(CC) | $(CFLAGS) | $(CPPFLAGS) | $(DEFS) | $(SECPFLAGS))
+BUILD_FLAGS_SH := $(subst $(SQUOTE),$(SQUOTE)\$(SQUOTE)$(SQUOTE),$(BUILD_FLAGS))
+CONFIG_ID := $(shell printf '%s' '$(BUILD_FLAGS_SH)' | cksum | cut -d' ' -f1)
+B_ROOT := $(B)
+override B := $(B_ROOT)/w$(ECMULT_WINDOW_SIZE)-$(CONFIG_ID)
+
 P521_DEPS = src/*.h src/curves/*.h src/testdata/*.h src/modules/*/*.h include/*.h ../src/*.h
 SECP_DEPS = ../include/*.h ../src/*.h ../src/modules/*/*.h
 TESTS = $(B)/test_core $(B)/test_core_verify \
@@ -47,7 +57,6 @@ $(B)/.dir:
 	mkdir -p $(B)
 	touch $@
 
-BUILD_FLAGS := $(strip $(CC) | $(CFLAGS) | $(CPPFLAGS) | $(DEFS) | $(SECPFLAGS))
 OLD_FLAGS := $(shell cat $(B)/.flags 2>/dev/null)
 ifneq ($(BUILD_FLAGS),$(OLD_FLAGS))
 $(B)/.flags: FORCE
@@ -176,7 +185,18 @@ check-tests: $(TESTS) $(B)/libsecp521r1.a
 	$(RUN_PREFIX)$(B)/test_exhaustive_verify
 	$(RUN_PREFIX)$(B)/test_link
 
-check: check-tests
+print-build-dir:
+	@echo $(B)
+
+check-build-dir:
+	@a=`$(MAKE) -s --no-print-directory print-build-dir ECMULT_WINDOW_SIZE=6`; \
+	b=`$(MAKE) -s --no-print-directory print-build-dir ECMULT_WINDOW_SIZE=7`; \
+	if [ -z "$$a" ] || [ "$$a" = "$$b" ]; then \
+	  echo "check-build-dir: different window sizes share a build directory"; exit 1; \
+	fi; \
+	echo "check-build-dir: per-configuration build directories OK"
+
+check: check-tests check-build-dir
 	python3 tools/check_headers.py --check-exports $(NM) $(B)/libsecp521r1.a
 	python3 tools/check_upstream_sync.py
 
@@ -185,6 +205,6 @@ bench: check-tests $(B)/verify_bench $(B)/fe_bench
 	$(RUN_PREFIX)$(B)/fe_bench
 
 clean:
-	rm -rf $(B)
+	rm -rf $(B_ROOT)
 
-.PHONY: all check check-tests check-ctime check-exhaustive-orders check-fuzz fuzz-libfuzzer bench precompute clean FORCE
+.PHONY: print-build-dir check-build-dir all check check-tests check-ctime check-exhaustive-orders check-fuzz fuzz-libfuzzer bench precompute clean FORCE

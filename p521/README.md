@@ -123,6 +123,12 @@ table into `$(B)/precomputed_ecmult.c`):
 make -C p521 B=build-emb ECMULT_WINDOW_SIZE=4 CFLAGS="-O2 -DP521_WINDOW_A=4" check
 ```
 
+> **Build directories:** outputs are written to `$(B)/w<window>-<id>` (for example
+> `build/w13-1234567890`), where `<id>` is a checksum of the compiler, flags,
+> window size and modules. Changing any option therefore builds into a fresh
+> directory and can never reuse a stale `precomputed_ecmult.o`. `make clean`
+> removes every configuration under `$(B)`.
+
 > **Note:** `make precompute` regenerates the tracked `src/precomputed_ecmult*.c`
 > only at the default `ECMULT_WINDOW_SIZE=13`; for non-default windows it writes
 > only to `$(B)/precomputed_ecmult.c` so tracked sources remain untouched. When
