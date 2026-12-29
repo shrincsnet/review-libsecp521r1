@@ -129,6 +129,9 @@ static void p521_modinv64_normalize_62(p521_modinv64_signed62 *r, int64_t sign, 
         VERIFY_CHECK(t[i] >> 62 == 0);
     }
     secp256k1_memclear_explicit(t, sizeof(t));
+    cond_add = 0;
+    vcond_negate = 0;
+    secp256k1_memclear_explicit(&cond_negate, sizeof(cond_negate));
     VERIFY_CHECK(p521_modinv64_mul_cmp_62(r, P521_MODINV64_LIMBS, &modinfo->modulus, 0) >= 0); /* r >= 0 */
     VERIFY_CHECK(p521_modinv64_mul_cmp_62(r, P521_MODINV64_LIMBS, &modinfo->modulus, 1) < 0); /* r < modulus */
 }
@@ -531,6 +534,7 @@ static void p521_modinv64(p521_modinv64_signed62 *x, const p521_modinv64_modinfo
     secp256k1_memclear_explicit(&f, sizeof(f));
     secp256k1_memclear_explicit(&g, sizeof(g));
     secp256k1_memclear_explicit(&t, sizeof(t));
+    secp256k1_memclear_explicit(&zeta, sizeof(zeta));
 }
 
 /* Compute the inverse of x modulo modinfo->modulus, and replace x with it (variable time). */
