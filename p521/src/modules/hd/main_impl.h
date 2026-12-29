@@ -150,7 +150,14 @@ int secp521r1_hd_derive_priv(const secp521r1_context *ctx, secp521r1_hd_xpriv *c
     ARG_CHECK(child != NULL);
     ARG_CHECK(parent != NULL);
 
-    ok = p521_hd_validate_xpriv(parent, &d) & (parent->data[7] != 255);
+    /* The depth byte is public; reject depth 255 before any secret scalar is loaded. */
+    if (parent->data[7] == 255) {
+        memset(child, 0, sizeof(*child));
+        p521_scalar_clear(&d);
+        return 0;
+    }
+
+    ok = p521_hd_validate_xpriv(parent, &d);
     secp521r1_declassify(ctx, &ok, sizeof(ok));
     if (!ok) {
         memset(child, 0, sizeof(*child));
@@ -238,7 +245,9 @@ int secp521r1_hd_derive_pub(const secp521r1_context *ctx, secp521r1_hd_xpub *chi
     child_p = p;
     if (!p521_eckey_pubkey_tweak_add(&child_p, &t)) {
         memset(child, 0, sizeof(*child));
+        p521_scalar_clear(&t);
         secp256k1_memclear_explicit(stream, sizeof(stream));
+        secp256k1_memclear_explicit(key_id, sizeof(key_id));
         return 0;
     }
 
@@ -250,7 +259,10 @@ int secp521r1_hd_derive_pub(const secp521r1_context *ctx, secp521r1_hd_xpub *chi
     p521_eckey_pubkey_serialize_packed(&child_p, out.data + 80);
     *child = out;
 
+    secp256k1_memclear_explicit(&out, sizeof(out));
+    p521_scalar_clear(&t);
     secp256k1_memclear_explicit(stream, sizeof(stream));
+    secp256k1_memclear_explicit(key_id, sizeof(key_id));
     return 1;
 }
 
@@ -347,9 +359,11 @@ int secp521r1_hd_xpub_parse(const secp521r1_context *ctx, secp521r1_hd_xpub *xpu
     ARG_CHECK(in146 != NULL);
     memcpy(tmp.data, in146, 146);
     if (!p521_hd_validate_xpub(&tmp, &p)) {
+        secp256k1_memclear_explicit(&tmp, sizeof(tmp));
         return 0;
     }
     *xpub = tmp;
+    secp256k1_memclear_explicit(&tmp, sizeof(tmp));
     return 1;
 }
 
