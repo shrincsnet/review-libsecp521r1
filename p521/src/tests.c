@@ -41,6 +41,27 @@ static void random_scalar_order_test(p521_scalar *num) {
     } while (overflow || p521_scalar_is_zero(num));
 }
 
+/* Checks that from_storage works when the storage overlaps the output, and that
+ * bits above bit 520 in the top storage word are ignored. `a` must be normalized. */
+static void check_storage_alias_and_high_bits(const p521_fe *a) {
+    union { p521_fe fe; p521_fe_storage st; } u;
+    p521_fe_storage s;
+    p521_fe c;
+
+    p521_fe_to_storage(&u.st, a);
+    p521_fe_from_storage(&u.fe, &u.st);
+    CHECK(p521_fe_equal(&u.fe, a));
+
+    p521_fe_to_storage(&s, a);
+#if defined(SECP256K1_WIDEMUL_INT128)
+    s.n[P521_FE_WORDS - 1] |= 0xfffffffffffffe00ULL;
+#else
+    s.n[P521_FE_WORDS - 1] |= 0xfffffe00UL;
+#endif
+    p521_fe_from_storage(&c, &s);
+    CHECK(p521_fe_equal(&c, a));
+}
+
 static void run_field_tests(void) {
     size_t i;
     int iter;
@@ -178,6 +199,9 @@ static void run_field_tests(void) {
         p521_fe_from_storage(&c, &sa);
         CHECK(p521_fe_equal(&c, &b));
 
+        /* overlapping storage and high-bit masking */
+        check_storage_alias_and_high_bits(&a);
+
         /* fe_cmov */
         c = a; p521_fe_cmov(&c, &b, 0); CHECK(p521_fe_equal(&c, &a));
         p521_fe_cmov(&c, &b, 1); CHECK(p521_fe_equal(&c, &b));
@@ -236,6 +260,20 @@ static void run_field_tests(void) {
         CHECK(p521_fe_equal(&ix_ct, &ix_var));
         p521_fe_mul(&prod, &x, &ix_ct);
         CHECK(p521_fe_equal(&prod, &p521_fe_one));
+    }
+    /* Fixed edge values for overlapping storage and high-bit masking: 2^520 and p - 2. */
+    {
+        unsigned char eb[66];
+        p521_fe e;
+        memset(eb, 0, 66);
+        eb[0] = 0x01;
+        CHECK(p521_fe_set_bytes_limit(&e, eb));
+        check_storage_alias_and_high_bits(&e);
+        memset(eb, 0xff, 66);
+        eb[0] = 0x01;
+        eb[65] = 0xfd;
+        CHECK(p521_fe_set_bytes_limit(&e, eb));
+        check_storage_alias_and_high_bits(&e);
     }
     printf("  field tests passed.\n");
 }
