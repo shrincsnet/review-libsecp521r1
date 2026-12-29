@@ -218,6 +218,38 @@ static void test_roasbeef_vectors(const secp521r1_context *ctx) {
         CHECK(memcmp(out146 + 80, p521_rv_shake_normalPub, 66) == 0);
         /* Hardened public derivation MUST fail */
         CHECK(secp521r1_hd_derive_pub(ctx, &np_from_pub, &hp, (unsigned int)SECP521R1_HD_HARDENED_BIT) == 0);
+
+        /* Outputs overlapping the input inside one allocation must never give a wrong success. */
+        {
+            static const size_t offs[3] = { 80, 100, 145 };
+            unsigned char buf[300], orig_priv[146], orig_pub[146];
+            size_t oi;
+            CHECK(secp521r1_hd_xpriv_serialize(ctx, orig_priv, &m) == 1);
+            CHECK(secp521r1_hd_xpub_serialize(ctx, orig_pub, &mp) == 1);
+            for (oi = 0; oi < 3; oi++) {
+                size_t off = offs[oi];
+
+                memset(buf, 0, sizeof(buf));
+                memcpy(buf, orig_priv, 146);
+                CHECK(secp521r1_hd_xpriv_parse(ctx, (secp521r1_hd_xpriv *)(buf + off), buf) == 1);
+                CHECK(memcmp(buf + off, orig_priv, 146) == 0);
+
+                memset(buf, 0, sizeof(buf));
+                memcpy(buf, orig_pub, 146);
+                CHECK(secp521r1_hd_xpub_parse(ctx, (secp521r1_hd_xpub *)(buf + off), buf) == 1);
+                CHECK(memcmp(buf + off, orig_pub, 146) == 0);
+
+                memset(buf, 0, sizeof(buf));
+                memcpy(buf, orig_priv, 146);
+                CHECK(secp521r1_hd_xpub_from_xpriv(ctx, (secp521r1_hd_xpub *)(buf + off), (const secp521r1_hd_xpriv *)buf) == 1);
+                CHECK(memcmp(buf + off, orig_pub, 146) == 0);
+
+                memset(buf, 0, sizeof(buf));
+                memcpy(buf, orig_priv, 146);
+                CHECK(secp521r1_hd_xpriv_seckey(ctx, buf + off, (const secp521r1_hd_xpriv *)buf) == 1);
+                CHECK(memcmp(buf + off, orig_priv + 80, 66) == 0);
+            }
+        }
     }
 
     /* 3b. Schnorr (shake256.txt) & Adaptor (adaptor.txt) */
