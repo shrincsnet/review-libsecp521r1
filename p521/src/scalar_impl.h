@@ -540,7 +540,7 @@ static int p521_scalar_cond_negate(p521_scalar *r, int flag) {
     p521_scalar_negate(&neg, r);
     p521_scalar_cmov(r, &neg, flag);
     p521_scalar_clear(&neg);
-    return 2 * (flag == 0) - 1;
+    return 1 - 2 * flag;
 }
 
 static int p521_scalar_eq(const p521_scalar *a, const p521_scalar *b) {

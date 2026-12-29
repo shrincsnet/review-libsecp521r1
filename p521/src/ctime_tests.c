@@ -61,7 +61,7 @@ static void run_field_scalar_group_ctime_tests(void) {
     unsigned char buf[66], buf2[66];
     p521_fe fe;
     p521_scalar a, b, r;
-    int i, ok, over, flag, low;
+    int i, ok, over, flag, low, sign, flag_pub;
 
     for (i = 0; i < 66; i++) {
         buf[i] = (unsigned char)(i + 17);
@@ -99,7 +99,11 @@ static void run_field_scalar_group_ctime_tests(void) {
     p521_scalar_mul(&r, &a, &b);
     p521_scalar_negate(&r, &a);
     flag = (int)(buf[65] & 1);
-    p521_scalar_cond_negate(&r, flag);
+    flag_pub = flag;
+    sign = p521_scalar_cond_negate(&r, flag);
+    SECP256K1_CHECKMEM_DEFINE(&sign, sizeof(sign));
+    SECP256K1_CHECKMEM_DEFINE(&flag_pub, sizeof(flag_pub));
+    CHECK(sign == 1 - 2 * flag_pub);
     p521_scalar_half(&r, &a);
     p521_scalar_set_int(&r, 1);
     p521_scalar_cadd_bit(&r, 130, flag);
