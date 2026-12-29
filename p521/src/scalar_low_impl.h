@@ -64,9 +64,16 @@ static int p521_scalar_add(p521_scalar *r, const p521_scalar *a, const p521_scal
 
 static void p521_scalar_cadd_bit(p521_scalar *r, unsigned int bit, int flag) {
     P521_SCALAR_VERIFY(r);
+    VERIFY_CHECK(bit < 521);
     VERIFY_CHECK(flag == 0 || flag == 1);
-    if (flag && bit < 32) {
-        *r = (*r + (1U << bit)) % EXHAUSTIVE_TEST_ORDER;
+    if (flag) {
+        /* Compute 2^bit mod the small order by repeated doubling. */
+        uint32_t pow2 = (uint32_t)1 % (uint32_t)EXHAUSTIVE_TEST_ORDER;
+        unsigned int k;
+        for (k = 0; k < bit; k++) {
+            pow2 = (pow2 * (uint32_t)2) % (uint32_t)EXHAUSTIVE_TEST_ORDER;
+        }
+        *r = (p521_scalar)(((uint32_t)*r + pow2) % (uint32_t)EXHAUSTIVE_TEST_ORDER);
     }
     P521_SCALAR_VERIFY(r);
 }
@@ -167,15 +174,19 @@ static int p521_scalar_shr_int(p521_scalar *r, int n) {
 
 static void p521_scalar_inverse(p521_scalar *r, const p521_scalar *x) {
     uint32_t i;
+    uint32_t in;
+    uint32_t out = 0;
     P521_SCALAR_VERIFY(x);
-    *r = 0;
+    /* Read the input first so that r == x (in-place use) is safe. */
+    in = *x;
     for (i = 1; i < EXHAUSTIVE_TEST_ORDER; i++) {
-        if ((i * (*x)) % EXHAUSTIVE_TEST_ORDER == 1) {
-            *r = i;
+        if ((i * in) % EXHAUSTIVE_TEST_ORDER == 1) {
+            out = i;
             break;
         }
     }
-    VERIFY_CHECK(*x == 0 || *r != 0);
+    VERIFY_CHECK(in == 0 || out != 0);
+    *r = out;
     P521_SCALAR_VERIFY(r);
 }
 
