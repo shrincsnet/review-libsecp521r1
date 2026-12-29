@@ -101,6 +101,9 @@ static void p521_modinv64_normalize_62(p521_modinv64_signed62 *r, int64_t sign, 
     VERIFY_CHECK(p521_modinv64_mul_cmp_62(r, P521_MODINV64_LIMBS, &modinfo->modulus, -2) > 0); /* r > -2*modulus */
     VERIFY_CHECK(p521_modinv64_mul_cmp_62(r, P521_MODINV64_LIMBS, &modinfo->modulus, 1) < 0); /* r < modulus */
 #endif
+    /* Bound note: input limbs lie in [-M62, M62]. In the carry loops below the largest
+     * intermediate value is 2*M62+1 = 2^63-1 (INT64_MAX) and the smallest is -2^63
+     * (INT64_MIN), so there is zero margin; widening the accepted input range would overflow. */
     for (i = 0; i < P521_MODINV64_LIMBS; ++i) t[i] = r->v[i];
 
     /* In a first step, add the modulus if the input is negative, and then negate if requested.
@@ -635,6 +638,9 @@ static int p521_jacobi64_maybe_var(const p521_modinv64_signed62 *x, const p521_m
         /* The input limbs must all be non-negative, and x cannot be 0. */
         for (j = 0; j < P521_MODINV64_LIMBS; ++j) {
             VERIFY_CHECK(g.v[j] >= 0);
+            /* Limbs must also be at most 2^62-1: the bottom two limbs are combined below with
+             * a shift and OR, which would collide on bit 62 for larger limbs. */
+            VERIFY_CHECK(g.v[j] <= (int64_t)(UINT64_MAX >> 2));
             nonzero |= g.v[j];
         }
         VERIFY_CHECK(nonzero != 0);
@@ -642,6 +648,8 @@ static int p521_jacobi64_maybe_var(const p521_modinv64_signed62 *x, const p521_m
 #endif
 
     for (count = 0; count < P521_JACOBI64_ITERATIONS; ++count) {
+        /* Each divstep changes |eta| by at most 1, so before iteration count |eta| <= 1 + 62*count. */
+        VERIFY_CHECK(eta >= -(1 + 62 * (int64_t)count) && eta <= 1 + 62 * (int64_t)count);
         /* Compute transition matrix and new eta after 62 posdivsteps. */
         p521_modinv64_trans2x2 t;
         eta = p521_modinv64_posdivsteps_62_var(eta, (uint64_t)f.v[0] | ((uint64_t)f.v[1] << 62), (uint64_t)g.v[0] | ((uint64_t)g.v[1] << 62), &t, &jac);
