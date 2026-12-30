@@ -14,6 +14,7 @@
 #include "group_impl.h"
 #include "p521_testrand.h"
 #include "testdata/secp521r1.h"
+#include "sha512_impl.h"
 
 static int g_count = 64;
 
@@ -645,6 +646,212 @@ static void run_group_tests(void) {
     printf("  group (a = -3, x = 0, degenerate Brier-Joye) tests passed.\n");
 }
 
+static unsigned int hash_test_hexval(char c) {
+    if (c >= '0' && c <= '9') return (unsigned int)(c - '0');
+    if (c >= 'a' && c <= 'f') return (unsigned int)(c - 'a' + 10);
+    CHECK(0);
+    return 0;
+}
+
+static void hash_test_hex(unsigned char *out, const char *hex) {
+    size_t i;
+    for (i = 0; hex[2 * i] != 0; i++) {
+        out[i] = (unsigned char)((hash_test_hexval(hex[2 * i]) << 4) | hash_test_hexval(hex[2 * i + 1]));
+    }
+}
+
+static void hash_test_sha_oneshot(unsigned char out[64], const unsigned char *d, size_t len) {
+    p521_sha512 h;
+    p521_sha512_initialize(&h);
+    p521_sha512_write(&h, d, len);
+    CHECK(h.bytes == (uint64_t)len);
+    p521_sha512_finalize(&h, out);
+    p521_sha512_clear(&h);
+}
+
+static void hash_test_sha_chunks(unsigned char out[64], const unsigned char *d, size_t len, size_t a, size_t b) {
+    p521_sha512 h;
+    p521_sha512_initialize(&h);
+    p521_sha512_write(&h, d, a);
+    p521_sha512_write(&h, d + a, b - a);
+    p521_sha512_write(&h, d + b, len - b);
+    CHECK(h.bytes == (uint64_t)len);
+    p521_sha512_finalize(&h, out);
+    p521_sha512_clear(&h);
+}
+
+static void hash_test_hmac_oneshot(unsigned char out[64], const unsigned char *key, size_t ksz,
+                                   const unsigned char *d, size_t dsz) {
+    p521_hmac_sha512 h;
+    p521_hmac_sha512_initialize(&h, key, ksz);
+    p521_hmac_sha512_write(&h, d, dsz);
+    p521_hmac_sha512_finalize(&h, out);
+    p521_hmac_sha512_clear(&h);
+}
+
+static void hash_test_hmac3(unsigned char out[64], const unsigned char key[64],
+                            const unsigned char *a, size_t al,
+                            const unsigned char *b, size_t bl,
+                            const unsigned char *c, size_t cl) {
+    p521_hmac_sha512 h;
+    p521_hmac_sha512_initialize(&h, key, 64);
+    p521_hmac_sha512_write(&h, a, al);
+    p521_hmac_sha512_write(&h, b, bl);
+    p521_hmac_sha512_write(&h, c, cl);
+    p521_hmac_sha512_finalize(&h, out);
+    p521_hmac_sha512_clear(&h);
+}
+
+/* Reference RFC 6979 generate step built only from the HMAC primitive. */
+static void hash_test_ref_generate(unsigned char k[64], unsigned char v[64], int retry,
+                                   unsigned char *out, size_t outlen) {
+    static const unsigned char zero[1] = { 0x00 };
+    if (retry) {
+        hash_test_hmac3(k, k, v, 64, zero, 1, NULL, 0);
+        hash_test_hmac3(v, k, v, 64, NULL, 0, NULL, 0);
+    }
+    while (outlen > 0) {
+        size_t now = outlen < 64 ? outlen : 64;
+        hash_test_hmac3(v, k, v, 64, NULL, 0, NULL, 0);
+        memcpy(out, v, now);
+        out += now;
+        outlen -= now;
+    }
+}
+
+static void run_hash_tests(void) {
+    static const size_t lens[] = { 0, 1, 66, 111, 112, 127, 128, 129, 240, 255, 256, 257, 300, 512 };
+    static const size_t offs[] = { 0, 1, 63, 64, 65, 127, 128, 129, 200 };
+    static const size_t rems[] = { 63, 64, 65, 127 };
+    static const size_t ksizes[] = { 0, 1, 20, 64, 127, 128, 129, 131, 200 };
+    unsigned char data[1024];
+    unsigned char want[64], got[64], ref[64], tmp[64];
+    size_t i, j, k, ri;
+
+    for (i = 0; i < sizeof(data); i++) data[i] = (unsigned char)(i * 7 + 3);
+
+    /* SHA-512 known answers. */
+    hash_test_sha_oneshot(got, data, 0);
+    hash_test_hex(want, "cf83e1357eefb8bdf1542850d66d8007d620e4050b5715dc83f4a921d36ce9ce47d0d13c5d85f2b0ff8318d2877eec2f63b931bd47417a81a538327af927da3e");
+    CHECK(memcmp(got, want, 64) == 0);
+    hash_test_sha_oneshot(got, (const unsigned char *)"abc", 3);
+    hash_test_hex(want, "ddaf35a193617abacc417349ae20413112e6fa4e89a97ea20a9eeee64b55d39a2192992a274fc1a836ba3c23a3feebbd454d4423643ce80e2a9ac94fa54ca49f");
+    CHECK(memcmp(got, want, 64) == 0);
+
+    /* One-shot vs. three-chunk writes at unaligned offsets. */
+    for (i = 0; i < sizeof(lens) / sizeof(lens[0]); i++) {
+        size_t len = lens[i];
+        hash_test_sha_oneshot(ref, data, len);
+        for (j = 0; j < sizeof(offs) / sizeof(offs[0]); j++) {
+            if (offs[j] > len) continue;
+            for (k = 0; k < sizeof(offs) / sizeof(offs[0]); k++) {
+                if (offs[k] < offs[j] || offs[k] > len) continue;
+                hash_test_sha_chunks(got, data, len, offs[j], offs[k]);
+                CHECK(memcmp(got, ref, 64) == 0);
+            }
+        }
+        /* Start from a nonempty buffer with remainder 63/64/65/127, then write len bytes. */
+        for (ri = 0; ri < sizeof(rems) / sizeof(rems[0]); ri++) {
+            size_t r = rems[ri];
+            hash_test_sha_oneshot(ref, data, r + len);
+            hash_test_sha_chunks(got, data, r + len, r, r);
+            CHECK(memcmp(got, ref, 64) == 0);
+            hash_test_sha_chunks(got, data, r + len, r, r + (len / 2));
+            CHECK(memcmp(got, ref, 64) == 0);
+        }
+    }
+
+    /* RFC 4231 HMAC-SHA-512 cases 1 and 2. */
+    {
+        unsigned char key[20];
+        p521_hmac_sha512 h;
+        size_t n;
+        memset(key, 0x0b, sizeof(key));
+        hash_test_hex(want, "87aa7cdea5ef619d4ff0b4241a1d6cb02379f4e2ce4ec2787ad0b30545e17cdedaa833b7d6b8a702038b274eaea3f4e4be9d914eeb61f1702e696c203a126854");
+        hash_test_hmac_oneshot(got, key, sizeof(key), (const unsigned char *)"Hi There", 8);
+        CHECK(memcmp(got, want, 64) == 0);
+        /* Chunked, one byte at a time. */
+        p521_hmac_sha512_initialize(&h, key, sizeof(key));
+        for (n = 0; n < 8; n++) p521_hmac_sha512_write(&h, (const unsigned char *)"Hi There" + n, 1);
+        p521_hmac_sha512_finalize(&h, got);
+        p521_hmac_sha512_clear(&h);
+        CHECK(memcmp(got, want, 64) == 0);
+
+        hash_test_hex(want, "164b7a7bfcf819e2e395fbe73b56e0a387bd64222e831fd610270cd7ea2505549758bf75c05a994a6d034f65f8f0e6fdcaeab1a34d4a6b4b636e070a38bce737");
+        hash_test_hmac_oneshot(got, (const unsigned char *)"Jefe", 4,
+                               (const unsigned char *)"what do ya want for nothing?", 28);
+        CHECK(memcmp(got, want, 64) == 0);
+    }
+
+    /* Key sizes around and above the 128-byte block size. */
+    for (i = 0; i < sizeof(ksizes) / sizeof(ksizes[0]); i++) {
+        size_t ks = ksizes[i];
+        p521_hmac_sha512 h;
+        size_t n;
+        hash_test_hmac_oneshot(ref, data + 300, ks, data, 200);
+        p521_hmac_sha512_initialize(&h, data + 300, ks);
+        for (n = 0; n < 200; n += 37) {
+            p521_hmac_sha512_write(&h, data + n, (200 - n) < 37 ? (200 - n) : 37);
+        }
+        p521_hmac_sha512_finalize(&h, got);
+        p521_hmac_sha512_clear(&h);
+        CHECK(memcmp(got, ref, 64) == 0);
+        if (ks > 128) {
+            /* Keys longer than the block are replaced by their SHA-512 digest. */
+            hash_test_sha_oneshot(tmp, data + 300, ks);
+            hash_test_hmac_oneshot(got, tmp, 64, data, 200);
+            CHECK(memcmp(got, ref, 64) == 0);
+        }
+    }
+
+    /* RFC 6979 generator: init state, multi-chunk output and retry transition. */
+    {
+        static const unsigned char zero[1] = { 0x00 };
+        static const unsigned char one[1] = { 0x01 };
+        p521_rfc6979_hmac_sha512 rng;
+        unsigned char K[64], V[64], seckey[66], o1[130], r1[130], o2[66], r2[66], fresh[64];
+        p521_rfc6979_hmac_sha512 rng2;
+
+        for (i = 0; i < sizeof(seckey); i++) seckey[i] = (unsigned char)(i * 5 + 1);
+        memset(V, 0x01, 64);
+        memset(K, 0x00, 64);
+        hash_test_hmac3(K, K, V, 64, zero, 1, seckey, 66);
+        hash_test_hmac3(V, K, V, 64, NULL, 0, NULL, 0);
+        hash_test_hmac3(K, K, V, 64, one, 1, seckey, 66);
+        hash_test_hmac3(V, K, V, 64, NULL, 0, NULL, 0);
+
+        p521_rfc6979_hmac_sha512_initialize(&rng, seckey, 66);
+        CHECK(memcmp(rng.k, K, 64) == 0);
+        CHECK(memcmp(rng.v, V, 64) == 0);
+        CHECK(rng.retry == 0);
+
+        /* First call: 64 + 64 + 2 bytes, no retry update. */
+        p521_rfc6979_hmac_sha512_generate(&rng, o1, 130);
+        hash_test_ref_generate(K, V, 0, r1, 130);
+        CHECK(memcmp(o1, r1, 130) == 0);
+        CHECK(memcmp(rng.k, K, 64) == 0);
+        CHECK(memcmp(rng.v, V, 64) == 0);
+        CHECK(rng.retry == 1);
+        CHECK(memcmp(o1, o1 + 64, 64) != 0);
+
+        /* A fresh generator asked for 64 bytes matches the first chunk. */
+        p521_rfc6979_hmac_sha512_initialize(&rng2, seckey, 66);
+        p521_rfc6979_hmac_sha512_generate(&rng2, fresh, 64);
+        CHECK(memcmp(fresh, o1, 64) == 0);
+        p521_rfc6979_hmac_sha512_finalize(&rng2);
+
+        /* Second call: retry update of K and V, then fresh output. */
+        p521_rfc6979_hmac_sha512_generate(&rng, o2, 66);
+        hash_test_ref_generate(K, V, 1, r2, 66);
+        CHECK(memcmp(o2, r2, 66) == 0);
+        CHECK(memcmp(rng.k, K, 64) == 0);
+        CHECK(memcmp(rng.v, V, 64) == 0);
+        CHECK(memcmp(o2, o1, 66) != 0);
+        p521_rfc6979_hmac_sha512_finalize(&rng);
+    }
+    printf("  SHA-512 / HMAC-SHA-512 / RFC 6979 tests passed.\n");
+}
+
 int main(int argc, char **argv) {
     unsigned char seed[16] = { 0x52, 0x10, 0xca, 0xfe, 0xba, 0xbe, 0x13, 0x37,
                                0x01, 0x23, 0x45, 0x67, 0x89, 0xab, 0xcd, 0xef };
@@ -656,6 +863,7 @@ int main(int argc, char **argv) {
     printf("Running libsecp521r1 core arithmetic tests (count=%d)...\n", g_count);
     run_field_tests();
     run_scalar_tests();
+    run_hash_tests();
     run_group_tests();
     printf("ALL CORE ARITHMETIC TESTS PASSED.\n");
     return 0;
