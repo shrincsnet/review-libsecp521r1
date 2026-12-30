@@ -14,7 +14,11 @@ extern "C" {
 #define SECP521R1_SCHNORRSIG_BYTES 132
 
 /* Create a 132-byte libp521/v4 Schnorr signature.
- * aux_rand32 may be NULL (treated as 32 zero bytes, matching libp521/v4 deterministic mode). */
+ * aux_rand32 may be NULL (treated as 32 zero bytes, matching libp521/v4 deterministic mode).
+ * The signature is built in an internal buffer and written to sig132 only after it
+ * passes self-verification, so sig132 may overlap msg. On failure sig132 is zeroed
+ * (which also overwrites any input it overlaps). The same applies to
+ * secp521r1_adaptor_presign with respect to msg and adaptor_point. */
 SECP521R1_API SECP521R1_WARN_UNUSED_RESULT int secp521r1_schnorrsig_sign(
     const secp521r1_context *ctx,
     unsigned char *sig132,
