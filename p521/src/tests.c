@@ -460,6 +460,27 @@ static void gej_mul_simple(p521_gej *r, const p521_ge *p, const p521_scalar *k) 
     }
 }
 
+/* Deserializing `buf` must fail and leave a previously valid point as a clean infinity. */
+static void check_from_bytes_fails(const p521_ge *start, const unsigned char *buf) {
+    p521_ge r;
+
+    r = *start;
+    CHECK(!r.infinity);
+    CHECK(p521_ge_from_bytes(&r, buf) == 0);
+    CHECK(r.infinity == 1);
+    CHECK(p521_fe_is_zero(&r.x));
+    CHECK(p521_fe_is_zero(&r.y));
+    P521_GE_VERIFY(&r);
+
+    r = *start;
+    CHECK(!r.infinity);
+    CHECK(p521_ge_from_bytes_ext(&r, buf) == 0);
+    CHECK(r.infinity == 1);
+    CHECK(p521_fe_is_zero(&r.x));
+    CHECK(p521_fe_is_zero(&r.y));
+    P521_GE_VERIFY(&r);
+}
+
 static void run_group_tests(void) {
     size_t i;
     int iter;
@@ -516,8 +537,23 @@ static void run_group_tests(void) {
         memset(buf, 0xff, sizeof(buf));
         buf[0] = 0x01;
         buf[66] = 0x00;
-        CHECK(p521_ge_from_bytes(&p1, buf) == 0 && p1.infinity == 1);
-        CHECK(p521_ge_from_bytes_ext(&p1, buf) == 0 && p1.infinity == 1);
+        check_from_bytes_fails(&p0, buf);
+
+        /* Non-canonical y = p with a valid x = 0. */
+        memset(buf, 0, sizeof(buf));
+        buf[66] = 0x01;
+        memset(buf + 67, 0xff, 65);
+        check_from_bytes_fails(&p0, buf);
+
+        /* y = 2^521 (>= p). */
+        memset(buf, 0, sizeof(buf));
+        buf[66] = 0x02;
+        check_from_bytes_fails(&p0, buf);
+
+        /* y = 2^528 - 1 (>= p), x = 2^520 - 1... all ones below the top byte. */
+        memset(buf, 0xff, sizeof(buf));
+        buf[0] = 0x00;
+        check_from_bytes_fails(&p0, buf);
 
         /* 2 * P0 via double AND CT add_ge */
         p521_gej_set_ge(&p0j, &p0);
@@ -578,7 +614,7 @@ static void run_group_tests(void) {
         for (iter = 0; iter < 2 * g_count; iter++) {
             p521_fe z, zinv, rzr, zcheck;
             p521_ge a_aff, neg_a;
-            p521_gej aj, bj, res_ct, res_var, res_jj, res_zinv;
+            p521_gej aj, bj, res_ct, res_var, res_jj, res_zinv, res_zr;
 
             /* Build two distinct points with nontrivial Z */
             aj = acc;
@@ -602,6 +638,13 @@ static void run_group_tests(void) {
                 p521_fe_mul(&zcheck, &aj.z, &rzr);
                 CHECK(p521_fe_equal(&zcheck, &res_var.z));
             }
+
+            /* add_var with a non-NULL rzr (generic branch): r.z == a.z * rzr */
+            p521_fe_set_int(&rzr, 0);
+            p521_gej_add_var(&res_zr, &aj, &bj, &rzr);
+            CHECK(p521_gej_eq_var(&res_zr, &res_ct));
+            p521_fe_mul(&zcheck, &aj.z, &rzr);
+            CHECK(p521_fe_equal(&zcheck, &res_zr.z));
 
             /* add_zinv_var with random scale */
             random_fe_non_zero(&z);
@@ -629,12 +672,42 @@ static void run_group_tests(void) {
             p521_gej_double(&res_var, &res_var); /* in-place aliasing */
             CHECK(p521_gej_eq_var(&res_var, &res_jj));
 
+            /* add_var with a non-NULL rzr on equal points (doubling branch) */
+            p521_gej_set_ge(&bj, &p1);
+            random_fe_non_zero(&z);
+            p521_gej_rescale(&bj, &z);
+            p521_fe_set_int(&rzr, 0);
+            p521_gej_add_var(&res_zr, &aj, &bj, &rzr);
+            CHECK(p521_gej_eq_var(&res_zr, &res_jj));
+            p521_fe_mul(&zcheck, &aj.z, &rzr);
+            CHECK(p521_fe_equal(&zcheck, &res_zr.z));
+
             /* P + (-P) == O */
             p521_ge_neg(&neg_a, &p1);
             p521_gej_add_ge(&res_ct, &aj, &neg_a);
             p521_gej_add_ge_var(&res_var, &aj, &neg_a, &rzr);
             CHECK(p521_gej_is_infinity(&res_ct));
             CHECK(p521_gej_is_infinity(&res_var));
+            CHECK(p521_fe_normalizes_to_zero(&rzr));
+
+            /* add_var on P + (-P) with a stale nonzero rzr must also report rzr == 0 */
+            p521_gej_set_ge(&bj, &neg_a);
+            random_fe_non_zero(&z);
+            p521_gej_rescale(&bj, &z);
+            p521_fe_set_int(&rzr, 1);
+            p521_gej_add_var(&res_zr, &aj, &bj, &rzr);
+            CHECK(p521_gej_is_infinity(&res_zr));
+            CHECK(p521_fe_normalizes_to_zero(&rzr));
+
+            /* b at infinity: result is a and rzr == 1 */
+            p521_fe_set_int(&rzr, 0);
+            p521_gej_add_var(&res_zr, &aj, &infj, &rzr);
+            CHECK(p521_gej_eq_var(&res_zr, &aj));
+            CHECK(p521_fe_equal(&rzr, &p521_fe_one));
+            p521_fe_set_int(&rzr, 0);
+            p521_gej_add_ge_var(&res_zr, &aj, &inf, &rzr);
+            CHECK(p521_gej_eq_var(&res_zr, &aj));
+            CHECK(p521_fe_equal(&rzr, &p521_fe_one));
 
             /* O + P == P */
             p521_gej_add_ge(&res_ct, &infj, &p1);
