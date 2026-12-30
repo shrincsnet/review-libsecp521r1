@@ -6,7 +6,8 @@
  ***********************************************************************/
 
 /* True upstream-style EXHAUSTIVE_TEST_ORDER small-order exhaustive test suite
- * for NIST P-521 (a = -3 curves of prime orders 7, 17, 61 over F_(2^521 - 1)).
+ * for NIST P-521 (a = -3 curves over F_(2^521 - 1) whose generators have prime
+ * order 7, 17 or 61; the curves themselves are far larger than that).
  * Included from p521/src/tests_exhaustive.c when compiled with
  * -DEXHAUSTIVE_TEST_ORDER=<7|17|61>. */
 
@@ -69,6 +70,37 @@ static int ex_ecdsa_nonce_smallint(
     }
     ex_scalar_bytes(nonce, *idata);
     return 1;
+}
+
+static void ex_test_parse_rejects_outside_group(const p521_ge *group) {
+    int x, odd, i, rejected = 0;
+    for (x = 1; x <= 200; x++) {
+        for (odd = 0; odd <= 1; odd++) {
+            unsigned char buf[66];
+            p521_fe fx;
+            p521_ge on_curve, parsed;
+            int in_group = 0, ok;
+            memset(buf, 0, sizeof(buf));
+            buf[65] = (unsigned char)x;
+            buf[0] = odd ? 0x80 : 0x00;
+            p521_fe_set_int(&fx, x);
+            if (!p521_ge_set_xo_var(&on_curve, &fx, odd)) {
+                CHECK_EX(!p521_eckey_pubkey_parse_packed(&parsed, buf), "ex parse off-curve", x);
+                continue;
+            }
+            for (i = 1; i < EXHAUSTIVE_TEST_ORDER; i++) {
+                if (p521_ge_eq_var(&on_curve, &group[i])) {
+                    in_group = 1;
+                }
+            }
+            ok = p521_eckey_pubkey_parse_packed(&parsed, buf);
+            CHECK_EX(ok == in_group, "ex parse accepts only tested group", x * 2 + odd);
+            if (!in_group) {
+                rejected++;
+            }
+        }
+    }
+    CHECK_EX(rejected > 0, "ex parse rejected some outside point", rejected);
 }
 
 static void ex_test_scalar(void) {
@@ -398,6 +430,7 @@ int main(void) {
         CHECK_EX(p521_gej_is_infinity(&wrap), "ORDER*G == O", EXHAUSTIVE_TEST_ORDER);
     }
 
+    ex_test_parse_rejects_outside_group(group);
     ex_test_scalar();
     ex_test_group(group, groupj);
     ex_test_ecmult(ctx, group, groupj);

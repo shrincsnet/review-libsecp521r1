@@ -20,6 +20,27 @@
 #define P521_PUBKEY_MODE_COMPRESSED   1U
 #define P521_PUBKEY_MODE_UNCOMPRESSED 2U
 
+/* In exhaustive-order builds only the generator has the tiny test order, so keys
+ * outside the small tested group must be rejected (as upstream does). Otherwise
+ * every point is accepted. */
+static int p521_eckey_in_tested_group(const p521_ge *elem) {
+#ifdef EXHAUSTIVE_TEST_ORDER
+    p521_gej acc;
+    int i;
+    if (p521_ge_is_infinity(elem)) {
+        return 0;
+    }
+    p521_gej_set_ge(&acc, elem);
+    for (i = 1; i < EXHAUSTIVE_TEST_ORDER; i++) {
+        p521_gej_add_ge_var(&acc, &acc, elem, NULL);
+    }
+    return p521_gej_is_infinity(&acc);
+#else
+    (void)elem;
+    return 1;
+#endif
+}
+
 static int p521_eckey_pubkey_parse_packed(p521_ge *elem, const unsigned char *pub66) {
     unsigned char xbuf[66];
     p521_fe x;
@@ -35,7 +56,7 @@ static int p521_eckey_pubkey_parse_packed(p521_ge *elem, const unsigned char *pu
     if (!p521_fe_set_bytes_limit(&x, xbuf)) {
         return 0;
     }
-    return p521_ge_set_xo_var(elem, &x, y_odd);
+    return p521_ge_set_xo_var(elem, &x, y_odd) && p521_eckey_in_tested_group(elem);
 }
 
 static int p521_eckey_pubkey_serialize_packed(p521_ge *elem, unsigned char *pub66) {
@@ -60,7 +81,7 @@ static int p521_eckey_pubkey_parse(p521_ge *elem, const unsigned char *pub, size
         if (!p521_fe_set_bytes_limit(&x, pub + 1)) {
             return 0;
         }
-        return p521_ge_set_xo_var(elem, &x, pub[0] == 0x03);
+        return p521_ge_set_xo_var(elem, &x, pub[0] == 0x03) && p521_eckey_in_tested_group(elem);
     } else if (size == 133 && (pub[0] == 0x04 || pub[0] == 0x06 || pub[0] == 0x07)) {
         p521_fe x, y;
         if (!p521_fe_set_bytes_limit(&x, pub + 1)) {
@@ -73,7 +94,7 @@ static int p521_eckey_pubkey_parse(p521_ge *elem, const unsigned char *pub, size
             return 0;
         }
         p521_ge_set_xy(elem, &x, &y);
-        return p521_ge_is_valid_var(elem);
+        return p521_ge_is_valid_var(elem) && p521_eckey_in_tested_group(elem);
     } else {
         return 0;
     }

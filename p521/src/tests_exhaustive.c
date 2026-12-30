@@ -106,8 +106,8 @@ static void test_ecmult_multi_scratch(const secp521r1_context *ctx) {
     per_pt = p521_strauss_per_point_bytes();
     /* Size sc_chunk dynamically so max_chunk == 3 across all P521_WINDOW_A (2..6),
      * forcing 4 chunks for n=11 including one completely inactive chunk [3..5]. */
-    chunk3_size = fixed_bytes + 3 * per_pt + P521_STRAUSS_SCRATCH_OBJECTS * 16 + 128;
-    full_size = fixed_bytes + 12 * per_pt + P521_STRAUSS_SCRATCH_OBJECTS * 16 + 1024;
+    chunk3_size = fixed_bytes + 3 * per_pt + P521_STRAUSS_SCRATCH_OBJECTS * (ALIGNMENT - 1) + 128;
+    full_size = fixed_bytes + 12 * per_pt + P521_STRAUSS_SCRATCH_OBJECTS * (ALIGNMENT - 1) + 1024;
 
     sc_tiny = secp521r1_scratch_space_create(ctx, 256);
     sc_chunk = secp521r1_scratch_space_create(ctx, chunk3_size);
