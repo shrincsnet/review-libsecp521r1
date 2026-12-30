@@ -365,6 +365,44 @@ static void ex_test_modules(const secp521r1_context *ctx) {
     CHECK_EX(adap_ok > 0, "ex adaptor non-zero count", adap_ok);
 }
 
+static void ex_test_hd(const secp521r1_context *ctx) {
+    secp521r1_hd_xpriv master, child, zero_key;
+    unsigned char seed[32];
+    int s, i, have_master = 0, accepted = 0, rejected = 0;
+
+    memset(&zero_key, 0, sizeof(zero_key));
+    /* At tiny orders a master key can reduce to zero, so try a few seeds. */
+    for (s = 1; s < 64 && !have_master; s++) {
+        memset(seed, s, sizeof(seed));
+        if (secp521r1_hd_master(ctx, &master, seed, sizeof(seed))) {
+            have_master = 1;
+        }
+    }
+    CHECK_EX(have_master, "ex hd master", 0);
+    if (!have_master) {
+        return;
+    }
+
+    /* At a small order the tweak is reduced modulo the order, so the child
+     * key is zero for roughly one derivation in ORDER and must be rejected. */
+    for (i = 0; i < 256; i++) {
+        unsigned int index = (i & 1) ? (0x80000000U | (unsigned int)i) : (unsigned int)i;
+        if (secp521r1_hd_derive_priv(ctx, &child, &master, index)) {
+            unsigned char sk[66];
+            CHECK_EX(child.data[7] == 1, "ex hd child depth", i);
+            CHECK_EX(secp521r1_hd_xpriv_seckey(ctx, sk, &child) == 1, "ex hd child seckey", i);
+            accepted++;
+        } else {
+            CHECK_EX(memcmp(&child, &zero_key, sizeof(child)) == 0, "ex hd rejected child cleared", i);
+            rejected++;
+        }
+    }
+    CHECK_EX(accepted > 0, "ex hd accepted count", accepted);
+    if (EXHAUSTIVE_TEST_ORDER == 7) {
+        CHECK_EX(rejected > 0, "ex hd zero-child rejection reached", rejected);
+    }
+}
+
 int main(void) {
     secp521r1_context *ctx;
     p521_ge group[EXHAUSTIVE_TEST_ORDER];
@@ -403,6 +441,7 @@ int main(void) {
     ex_test_ecmult(ctx, group, groupj);
     ex_test_ecdsa_schnorr(ctx);
     ex_test_modules(ctx);
+    ex_test_hd(ctx);
 
     secp521r1_context_destroy(ctx);
     if (failures > 0) {
