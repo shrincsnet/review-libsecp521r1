@@ -160,7 +160,7 @@ static void ex_test_ecmult(const secp521r1_context *ctx, const p521_ge *group, c
         CHECK_EX(p521_gej_eq_var(&res, &groupj[a]), "ex ecmult_gen", a);
 
         /* ecmult_const over all points and all scalars */
-        for (p = 1; p < EXHAUSTIVE_TEST_ORDER; p++) {
+        for (p = 0; p < EXHAUSTIVE_TEST_ORDER; p++) {
             int expected = (a * p) % EXHAUSTIVE_TEST_ORDER;
             p521_ecmult_const(&res, &group[p], &sa);
             CHECK_EX(p521_gej_eq_var(&res, &groupj[expected]), "ex ecmult_const", a * EXHAUSTIVE_TEST_ORDER + p);
