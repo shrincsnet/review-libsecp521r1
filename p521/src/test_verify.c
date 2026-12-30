@@ -511,6 +511,44 @@ static void test_silentpayments(const secp521r1_context *ctx) {
     CHECK(secp521r1_silentpayments_recipient_label_serialize(ctx, lcache.label_ser, &lbl) == 1);
     CHECK(secp521r1_silentpayments_recipient_label_parse(ctx, &lbl2, lcache.label_ser) == 1);
     CHECK(memcmp(&lbl, &lbl2, sizeof(lbl)) == 0);
+
+    /* Malformed 66-byte labels must be rejected and the output label zeroed. */
+    {
+        unsigned char bad66[66];
+        secp521r1_silentpayments_label bad_lbl, zero_lbl;
+        unsigned int bi;
+        int n_rejected = 0;
+
+        memset(&zero_lbl, 0, sizeof(zero_lbl));
+
+        /* Each reserved bit (bits 1..6 of byte 0) set on an otherwise-zero encoding. */
+        for (bi = 1; bi <= 6; bi++) {
+            memset(bad66, 0, sizeof(bad66));
+            bad66[0] = (unsigned char)(1U << bi);
+            memset(&bad_lbl, 0x55, sizeof(bad_lbl));
+            CHECK(secp521r1_silentpayments_recipient_label_parse(ctx, &bad_lbl, bad66) == 0);
+            CHECK(memcmp(&bad_lbl, &zero_lbl, sizeof(bad_lbl)) == 0);
+        }
+
+        /* x = p = 2^521 - 1 is not a canonical field element. */
+        memset(bad66, 0xff, sizeof(bad66));
+        bad66[0] = 0x01;
+        memset(&bad_lbl, 0x55, sizeof(bad_lbl));
+        CHECK(secp521r1_silentpayments_recipient_label_parse(ctx, &bad_lbl, bad66) == 0);
+        CHECK(memcmp(&bad_lbl, &zero_lbl, sizeof(bad_lbl)) == 0);
+
+        /* Small x values: roughly half are off-curve; each rejection must zero the output. */
+        for (bi = 1; bi <= 64; bi++) {
+            memset(bad66, 0, sizeof(bad66));
+            bad66[65] = (unsigned char)bi;
+            memset(&bad_lbl, 0x55, sizeof(bad_lbl));
+            if (secp521r1_silentpayments_recipient_label_parse(ctx, &bad_lbl, bad66) == 0) {
+                n_rejected++;
+                CHECK(memcmp(&bad_lbl, &zero_lbl, sizeof(bad_lbl)) == 0);
+            }
+        }
+        CHECK(n_rejected > 0);
+    }
     CHECK(secp521r1_silentpayments_recipient_create_labeled_spend_pubkey(ctx, &labeled_spend_pk, &spend_pk, &lbl) == 1);
 
     /* Sender creates 2 outputs: one unlabeled, one labeled, using 1 seckey + 1 keypair */
