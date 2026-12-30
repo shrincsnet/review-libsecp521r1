@@ -168,6 +168,114 @@ static void test_ecmult_multi_scratch(const secp521r1_context *ctx) {
     secp521r1_scratch_space_destroy(ctx, sc_full);
 }
 
+/* Reference for v*R + (u_neg ? -u : u)*P + w*G using naive double-and-add. */
+static void ex_antipa_ref(p521_gej *r, const p521_ge *R, const p521_scalar *v,
+                          const p521_ge *P, const p521_scalar *u, int u_neg,
+                          const p521_scalar *w) {
+    p521_gej t;
+    p521_gej_set_infinity(r);
+    if (!R->infinity && !p521_scalar_is_zero(v)) {
+        gej_mul_simple_ex(&t, R, v);
+        p521_gej_add_var(r, r, &t, NULL);
+    }
+    if (!P->infinity && !p521_scalar_is_zero(u)) {
+        gej_mul_simple_ex(&t, P, u);
+        if (u_neg) p521_gej_neg(&t, &t);
+        p521_gej_add_var(r, r, &t, NULL);
+    }
+    if (!p521_scalar_is_zero(w)) {
+        gej_mul_simple_ex(&t, &p521_ge_const_g, w);
+        p521_gej_add_var(r, r, &t, NULL);
+    }
+}
+
+static void ex_check_antipa(const p521_ge *R, unsigned int v, const p521_ge *P,
+                            unsigned int u, int u_neg, unsigned int w) {
+    p521_scalar sv, su, sw;
+    p521_gej got, ref;
+    p521_scalar_set_int(&sv, v);
+    p521_scalar_set_int(&su, u);
+    p521_scalar_set_int(&sw, w);
+    p521_ecmult_verify_antipa(&got, R, &sv, P, &su, u_neg, &sw);
+    ex_antipa_ref(&ref, R, &sv, P, &su, u_neg, &sw);
+    CHECK(p521_gej_eq_var(&got, &ref));
+}
+
+static void test_ecmult_edge_cases(const p521_ge *pts, const p521_gej *ptsj) {
+    p521_scalar s, e, zero;
+    p521_gej r, ref;
+    p521_ge r_pt, r_bad;
+    unsigned char b[66];
+    int ov, pat;
+    static const unsigned char patterns[5] = { 0xff, 0xaa, 0x55, 0xf7, 0x7f };
+
+    /* ecmult_const on an infinity base point returns infinity. */
+    CHECK(pts[0].infinity);
+    p521_scalar_set_int(&s, 5);
+    p521_ecmult_const(&r, &pts[0], &s);
+    CHECK(p521_gej_is_infinity(&r));
+
+    /* Antipa with infinity points and non-zero scalars, and with R == P. */
+    ex_check_antipa(&pts[0], 7, &pts[3], 11, 0, 13);
+    ex_check_antipa(&pts[0], 7, &pts[3], 11, 1, 13);
+    ex_check_antipa(&pts[4], 7, &pts[0], 11, 0, 13);
+    ex_check_antipa(&pts[4], 7, &pts[0], 11, 1, 13);
+    ex_check_antipa(&pts[0], 7, &pts[0], 11, 0, 13);
+    ex_check_antipa(&pts[3], 7, &pts[3], 11, 0, 13);
+    ex_check_antipa(&pts[3], 7, &pts[3], 7, 1, 0);
+    ex_check_antipa(&pts[3], 7, &pts[3], 7, 1, 13);
+    ex_check_antipa(&pts[3], 7, &pts[9], 11, 1, 0);
+    ex_check_antipa(&pts[3], 7, &pts[9], 11, 0, 13);
+
+    /* Antipa with w == 0 but non-zero v and u: R = -e*P, v = 1, u = e. */
+    p521_scalar_set_int(&e, 9);
+    p521_scalar_set_int(&zero, 0);
+    p521_ge_neg(&r_pt, &pts[45]);        /* -(9 * 5) G, with P = 5G */
+    p521_ecmult_verify_antipa(&r, &r_pt, &(p521_scalar){{0}}, &pts[5], &e, 0, &zero);
+    (void)r;
+    {
+        p521_scalar one;
+        p521_gej expect_neg_g;
+        p521_scalar_set_int(&one, 1);
+        p521_ecmult_verify_antipa(&r, &r_pt, &one, &pts[5], &e, 0, &zero);
+        CHECK(p521_gej_is_infinity(&r));
+
+        /* Mismatched R must not verify: -46G + 45G = -G. */
+        p521_ge_neg(&r_bad, &pts[46]);
+        p521_ecmult_verify_antipa(&r, &r_bad, &one, &pts[5], &e, 0, &zero);
+        CHECK(!p521_gej_is_infinity(&r));
+        p521_gej_neg(&expect_neg_g, &ptsj[1]);
+        CHECK(p521_gej_eq_var(&r, &expect_neg_g));
+    }
+
+    /* Generator-only scalars 1 + 2^261 and 3 + 3*2^261 (both split-G halves active). */
+    memset(b, 0, sizeof(b));
+    b[65] = 1;
+    b[33] = (unsigned char)(1 << 5);
+    p521_scalar_set_b66(&s, b, &ov);
+    p521_ecmult(&r, NULL, NULL, &s);
+    gej_mul_simple_ex(&ref, &p521_ge_const_g, &s);
+    CHECK(p521_gej_eq_var(&r, &ref));
+
+    memset(b, 0, sizeof(b));
+    b[65] = 3;
+    b[33] = (unsigned char)(3 << 5);
+    p521_scalar_set_b66(&s, b, &ov);
+    p521_ecmult(&r, NULL, NULL, &s);
+    gej_mul_simple_ex(&ref, &p521_ge_const_g, &s);
+    CHECK(p521_gej_eq_var(&r, &ref));
+
+    /* Dense bit patterns to push wNAF digits towards the table ends. */
+    for (pat = 0; pat < 5; pat++) {
+        memset(b, patterns[pat], sizeof(b));
+        b[0] &= 0x01;
+        p521_scalar_set_b66(&s, b, &ov);
+        p521_ecmult(&r, NULL, NULL, &s);
+        gej_mul_simple_ex(&ref, &p521_ge_const_g, &s);
+        CHECK(p521_gej_eq_var(&r, &ref));
+    }
+}
+
 int main(void) {
     secp521r1_context *ctx;
     p521_ge pts[65];
@@ -263,6 +371,8 @@ int main(void) {
             p521_ecmult_const(&got_const, &p521_ge_const_g, &k1);
             CHECK(p521_gej_eq_var(&got_gen, &ref1));
             CHECK(p521_gej_eq_var(&got_const, &ref1));
+            p521_ecmult(&got_ecmult, NULL, NULL, &k1);
+            CHECK(p521_gej_eq_var(&got_ecmult, &ref1));
 
             pA = pts[(iter % 60) + 1];
             pB = pts[(iter % 53) + 5];
@@ -313,6 +423,7 @@ int main(void) {
         CHECK(p521_gej_eq_var(&dbl, &c2));
     }
 
+    test_ecmult_edge_cases(pts, ptsj);
     test_ecmult_multi_scratch(ctx);
 
     secp521r1_context_destroy(ctx);

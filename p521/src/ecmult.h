@@ -14,7 +14,8 @@
 /* Double multiply: r = na * a + ng * G (variable time). */
 static void p521_ecmult(p521_gej *r, const p521_gej *a, const p521_scalar *na, const p521_scalar *ng);
 
-/* Fast 2D Antipa Schnorr verification multiply (variable time, <= 261 doublings):
+/* Fast 2D Antipa Schnorr verification multiply (variable time, <= 262 loop calls,
+ * at most 261 finite-point doublings):
  * r = v * R + (u_neg ? -u : +u) * P + w * G, where 0 < v < 2^261, 0 <= u < 2^261. */
 static void p521_ecmult_verify_antipa(p521_gej *r,
                                       const p521_ge *R, const p521_scalar *v,
