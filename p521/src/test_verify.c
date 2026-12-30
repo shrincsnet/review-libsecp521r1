@@ -159,6 +159,92 @@ static void test_wycheproof_ecdh(const secp521r1_context *ctx) {
     printf("  Wycheproof ECDH: %d valid, %d invalid PASSED.\n", n_valid, n_invalid);
 }
 
+/* Schnorr messages that push the challenge hash past the second SHAKE256 block.
+ * The challenge absorbs fixed framing and both 66-byte encodings before the
+ * message, so the message starts at byte 223 of the stream: 49 bytes ends exactly
+ * on the 272-byte (2 x 136) boundary and 50 bytes crosses into the third block.
+ * Signatures must verify, be deterministic, and fail if any message byte,
+ * including the last one, or the length changes. */
+static void test_schnorr_long_messages(const secp521r1_context *ctx) {
+    static const size_t lens[] = { 48, 49, 50, 51, 100 };
+    unsigned char sk[66], msg[100], aux[32], sig[132], sig2[132];
+    secp521r1_keypair kp;
+    secp521r1_pubkey pk;
+    size_t i, k;
+
+    set_small_be66(sk, 0x2468aceU);
+    CHECK(secp521r1_keypair_create(ctx, &kp, sk) == 1);
+    CHECK(secp521r1_keypair_pub(ctx, &pk, &kp) == 1);
+    for (i = 0; i < sizeof(msg); i++) msg[i] = (unsigned char)(i * 7U + 3U);
+    memset(aux, 0x11, sizeof(aux));
+
+    for (k = 0; k < sizeof(lens) / sizeof(lens[0]); k++) {
+        size_t len = lens[k];
+        CHECK(secp521r1_schnorrsig_sign(ctx, sig, msg, len, &kp, aux) == 1);
+        CHECK(secp521r1_schnorrsig_sign(ctx, sig2, msg, len, &kp, aux) == 1);
+        CHECK(memcmp(sig, sig2, sizeof(sig)) == 0);
+        CHECK(secp521r1_schnorrsig_verify(ctx, sig, msg, len, &pk) == 1);
+        CHECK(secp521r1_schnorrsig_verify(ctx, sig, msg, len - 1, &pk) == 0);
+        msg[len - 1] ^= 1;
+        CHECK(secp521r1_schnorrsig_verify(ctx, sig, msg, len, &pk) == 0);
+        msg[len - 1] ^= 1;
+        msg[len - 1 - (len > 48 ? 48 : 0)] ^= 0x80;
+        CHECK(secp521r1_schnorrsig_verify(ctx, sig, msg, len, &pk) == 0);
+        msg[len - 1 - (len > 48 ? 48 : 0)] ^= 0x80;
+        CHECK(secp521r1_schnorrsig_verify(ctx, sig, msg, len, &pk) == 1);
+    }
+}
+
+/* Direct tests of the RFC 6979 nonce generator.
+ * Parameters: nonce66 (66-byte output), msg64 (64-byte hash), key66 (66-byte
+ * secret key), algo16 (NULL or 16 bytes), data (NULL or 32 bytes of extra
+ * entropy), counter (0 for the first draw, n for the n-th retry draw). */
+static void test_rfc6979_nonce_options(void) {
+    unsigned char msg[64], key[66], extra[32], algo_a[16], algo_b[16];
+    unsigned char n[4][66], again[66], with_b[66], draw[3][66];
+    unsigned int i, j;
+
+    set_small_be66(key, 0x1234567U);
+    memset(msg, 0x5a, sizeof(msg));
+    memset(extra, 0xa5, sizeof(extra));
+    memset(algo_a, 0x01, sizeof(algo_a));
+    memset(algo_b, 0x02, sizeof(algo_b));
+
+    /* All four NULL / non-NULL combinations of extra data and algo16. */
+    CHECK(secp521r1_nonce_function_rfc6979(n[0], msg, key, NULL, NULL, 0) == 1);
+    CHECK(secp521r1_nonce_function_rfc6979(n[1], msg, key, NULL, extra, 0) == 1);
+    CHECK(secp521r1_nonce_function_rfc6979(n[2], msg, key, algo_a, NULL, 0) == 1);
+    CHECK(secp521r1_nonce_function_rfc6979(n[3], msg, key, algo_a, extra, 0) == 1);
+    for (i = 0; i < 4; i++) {
+        /* A 521-bit nonce only uses the lowest bit of the first byte. */
+        CHECK(n[i][0] <= 1);
+        for (j = i + 1; j < 4; j++) {
+            CHECK(memcmp(n[i], n[j], 66) != 0);
+        }
+    }
+
+    /* Deterministic for identical inputs. */
+    CHECK(secp521r1_nonce_function_rfc6979(again, msg, key, algo_a, extra, 0) == 1);
+    CHECK(memcmp(again, n[3], 66) == 0);
+
+    /* Different algorithm tags give different nonces. */
+    CHECK(secp521r1_nonce_function_rfc6979(with_b, msg, key, algo_b, extra, 0) == 1);
+    CHECK(memcmp(with_b, n[3], 66) != 0);
+
+    /* Consecutive retry draws via the counter argument are distinct, repeatable,
+     * and draw 0 matches the plain call. */
+    for (i = 0; i < 3; i++) {
+        CHECK(secp521r1_nonce_function_rfc6979(draw[i], msg, key, NULL, NULL, i) == 1);
+        CHECK(draw[i][0] <= 1);
+    }
+    CHECK(memcmp(draw[0], n[0], 66) == 0);
+    CHECK(memcmp(draw[0], draw[1], 66) != 0);
+    CHECK(memcmp(draw[1], draw[2], 66) != 0);
+    CHECK(memcmp(draw[0], draw[2], 66) != 0);
+    CHECK(secp521r1_nonce_function_rfc6979(again, msg, key, NULL, NULL, 2) == 1);
+    CHECK(memcmp(again, draw[2], 66) == 0);
+}
+
 /* 3. Roasbeef libp521/v4 packed66 vectors (HD + Schnorr + Adaptor + MuSig2 x 4). */
 static void test_roasbeef_vectors(const secp521r1_context *ctx) {
     unsigned char seed[64], sk3[66], sk5[66], out146[146], id32[32], pk66[66];
@@ -458,6 +544,8 @@ static void test_roasbeef_vectors(const secp521r1_context *ctx) {
             CHECK(memcmp(extracted, adap_sk, 66) == 0);
         }
     }
+    test_schnorr_long_messages(ctx);
+    test_rfc6979_nonce_options();
     printf("  Roasbeef libp521/v4 packed66 (all 57 vectors: HD, Schnorr, Adaptor, MuSig2 x4) PASSED.\n");
 }
 
