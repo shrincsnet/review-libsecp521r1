@@ -159,6 +159,105 @@ static void test_wycheproof_ecdh(const secp521r1_context *ctx) {
     printf("  Wycheproof ECDH: %d valid, %d invalid PASSED.\n", n_valid, n_invalid);
 }
 
+/* Negative-path coverage: multiplicative tweaks >= n, overflowing recoverable
+ * compact parses, keypair_sec with a NULL keypair, and a MuSig2 secnonce used
+ * with a keypair it was not generated for. */
+static void test_core_api_negative_gaps(const secp521r1_context *ctx) {
+    unsigned char sk[66], tw[66], work[66], out66[66];
+    unsigned char in132[132];
+    secp521r1_pubkey pk, work_pk;
+    secp521r1_ecdsa_recoverable_signature rsig;
+    const unsigned char *rp;
+    secp521r1_context *cctx;
+    int ill = 0, before, round;
+    size_t i;
+
+    cctx = secp521r1_context_clone(ctx);
+    CHECK(cctx != NULL);
+    secp521r1_context_set_illegal_callback(cctx, counting_illegal_cb, &ill);
+
+    /* 1. Multiplicative tweaks at or above the group order must be rejected. */
+    set_small_be66(sk, 0x1234567U);
+    CHECK(secp521r1_ec_pubkey_create(ctx, &pk, sk) == 1);
+    for (round = 0; round < 2; round++) {
+        memset(tw, 0, sizeof(tw));
+        if (round == 0) {
+            memset(tw, 0xFF, sizeof(tw));
+        } else {
+            tw[0] = 0x02; /* 2^521 > n */
+        }
+        memcpy(work, sk, 66);
+        CHECK(secp521r1_ec_seckey_tweak_mul(ctx, work, tw) == 0);
+        work_pk = pk;
+        CHECK(secp521r1_ec_pubkey_tweak_mul(ctx, &work_pk, tw) == 0);
+    }
+
+    /* 2. Recoverable compact parse with r >= n, then s >= n. */
+    before = ill;
+    memset(in132, 0, sizeof(in132));
+    memset(in132, 0xFF, 66);
+    in132[131] = 1;
+    memset(&rsig, 0xAA, sizeof(rsig));
+    CHECK(secp521r1_ecdsa_recoverable_signature_parse_compact(cctx, &rsig, in132, 0) == 0);
+    CHECK(ill == before);
+    rp = (const unsigned char *)&rsig;
+    for (i = 0; i < sizeof(rsig); i++) CHECK(rp[i] == 0);
+
+    memset(in132, 0, sizeof(in132));
+    in132[65] = 1;
+    memset(in132 + 66, 0xFF, 66);
+    memset(&rsig, 0xAA, sizeof(rsig));
+    CHECK(secp521r1_ecdsa_recoverable_signature_parse_compact(cctx, &rsig, in132, 0) == 0);
+    CHECK(ill == before);
+    rp = (const unsigned char *)&rsig;
+    for (i = 0; i < sizeof(rsig); i++) CHECK(rp[i] == 0);
+
+    /* 3. keypair_sec with a NULL keypair must fail and clear a freshly filled buffer. */
+    memset(out66, 0x55, sizeof(out66));
+    before = ill;
+    CHECK(secp521r1_keypair_sec(cctx, out66, NULL) == 0);
+    CHECK(ill == before + 1);
+    for (i = 0; i < sizeof(out66); i++) CHECK(out66[i] == 0);
+
+    /* 4. MuSig2: secnonce generated for signer A must not sign with signer B's keypair. */
+    {
+        unsigned char skA[66], skB[66], rA[32], rB[32], msg32[32];
+        secp521r1_keypair kpA, kpB;
+        secp521r1_pubkey pkA, pkB, agg_pk;
+        const secp521r1_pubkey *pks[2];
+        secp521r1_musig_keyagg_cache cache;
+        secp521r1_musig_secnonce snA, snB;
+        secp521r1_musig_pubnonce pnA, pnB;
+        const secp521r1_musig_pubnonce *pns[2];
+        secp521r1_musig_aggnonce aggn;
+        secp521r1_musig_session sess;
+        secp521r1_musig_partial_sig sh;
+
+        set_small_be66(skA, 0x3333U);
+        set_small_be66(skB, 0x5555U);
+        memset(rA, 0x11, sizeof(rA));
+        memset(rB, 0x22, sizeof(rB));
+        memset(msg32, 0x33, sizeof(msg32));
+        CHECK(secp521r1_keypair_create(ctx, &kpA, skA) == 1);
+        CHECK(secp521r1_keypair_create(ctx, &kpB, skB) == 1);
+        CHECK(secp521r1_keypair_pub(ctx, &pkA, &kpA) == 1);
+        CHECK(secp521r1_keypair_pub(ctx, &pkB, &kpB) == 1);
+        pks[0] = &pkA; pks[1] = &pkB;
+        CHECK(secp521r1_musig_pubkey_agg(ctx, &agg_pk, &cache, pks, 2) == 1);
+        CHECK(secp521r1_musig_nonce_gen(ctx, &snA, &pnA, rA, skA, &pkA, msg32, 32, &cache) == 1);
+        CHECK(secp521r1_musig_nonce_gen(ctx, &snB, &pnB, rB, skB, &pkB, msg32, 32, &cache) == 1);
+        pns[0] = &pnA; pns[1] = &pnB;
+        CHECK(secp521r1_musig_nonce_agg(ctx, &aggn, pns, 2) == 1);
+        CHECK(secp521r1_musig_nonce_process(ctx, &sess, &aggn, msg32, 32, &cache, NULL) == 1);
+        CHECK(secp521r1_musig_partial_sign(cctx, &sh, &snA, &kpB, &cache, &sess) == 0);
+        /* Control: the correctly paired nonce and keypair still sign. */
+        CHECK(secp521r1_musig_partial_sign(ctx, &sh, &snB, &kpB, &cache, &sess) == 1);
+    }
+
+    secp521r1_context_destroy(cctx);
+    printf("  Negative-path gap tests (tweak_mul >= n, recovery parse overflow, keypair_sec NULL, MuSig2 nonce mismatch) PASSED.\n");
+}
+
 /* 3. Roasbeef libp521/v4 packed66 vectors (HD + Schnorr + Adaptor + MuSig2 x 4). */
 static void test_roasbeef_vectors(const secp521r1_context *ctx) {
     unsigned char seed[64], sk3[66], sk5[66], out146[146], id32[32], pk66[66];
@@ -458,6 +557,7 @@ static void test_roasbeef_vectors(const secp521r1_context *ctx) {
             CHECK(memcmp(extracted, adap_sk, 66) == 0);
         }
     }
+    test_core_api_negative_gaps(ctx);
     printf("  Roasbeef libp521/v4 packed66 (all 57 vectors: HD, Schnorr, Adaptor, MuSig2 x4) PASSED.\n");
 }
 
