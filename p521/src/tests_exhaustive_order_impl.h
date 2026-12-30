@@ -94,6 +94,27 @@ static void ex_test_scalar(void) {
         p521_scalar_add(&tmp, &half, &half);
         CHECK_EX(p521_scalar_eq(&tmp, &sa), "ex scalar 2*half == a", a);
 
+        {
+            int flag, k;
+            static const int shifts[3] = {1, 8, 15};
+            for (flag = 0; flag < 2; flag++) {
+                int expect_val = flag ? ((a == 0) ? 0 : EXHAUSTIVE_TEST_ORDER - a) : a;
+                int ret;
+                tmp = sa;
+                ret = p521_scalar_cond_negate(&tmp, flag);
+                CHECK_EX((int)tmp == expect_val, "ex scalar cond_negate val", a);
+                CHECK_EX(ret == (flag ? -1 : 1), "ex scalar cond_negate ret", a);
+            }
+            for (k = 0; k < 3; k++) {
+                int sh = shifts[k];
+                int ret;
+                tmp = sa;
+                ret = p521_scalar_shr_int(&tmp, sh);
+                CHECK_EX((int)tmp == (a >> sh), "ex scalar shr_int val", a);
+                CHECK_EX(ret == (a & ((1 << sh) - 1)), "ex scalar shr_int ret", a);
+            }
+        }
+
         p521_scalar_inverse(&inv, &sa);
         if (a == 0) {
             CHECK_EX(p521_scalar_is_zero(&inv), "ex scalar inv(0) == 0", a);

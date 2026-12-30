@@ -240,6 +240,20 @@ static void run_field_tests(void) {
     printf("  field tests passed.\n");
 }
 
+/* Check shr_int against its contract: returns the low n bits and x == (y << n) + low. */
+static void check_scalar_shr_int(const p521_scalar *x, int n) {
+    p521_scalar y, pow2, lo_s, t;
+    int lo;
+    y = *x;
+    lo = p521_scalar_shr_int(&y, n);
+    CHECK((uint64_t)lo == (x->d[0] & ((1ULL << n) - 1ULL)));
+    p521_scalar_set_int(&pow2, 1U << n);
+    p521_scalar_mul(&t, &y, &pow2);
+    p521_scalar_set_int(&lo_s, (unsigned int)lo);
+    p521_scalar_add(&t, &t, &lo_s);
+    CHECK(p521_scalar_eq(&t, x));
+}
+
 static void run_scalar_tests(void) {
     size_t i;
     int iter;
@@ -350,6 +364,121 @@ static void run_scalar_tests(void) {
             p521_scalar_set_int(&c, 0);
             p521_scalar_cadd_bit(&c, 62, 1);
             CHECK(p521_scalar_eq(&y, &c));
+        }
+
+        /* add return value, cadd_bit wraparound, is_zero/is_one on every limb, cond_negate, shr_int. */
+        {
+            p521_scalar x, y, z, expect;
+            p521_scalar vals[4];
+            static const unsigned int offs[4] = {0U, 31U, 32U, 63U};
+            unsigned char w2[66], pat[66];
+            unsigned int wd, k, bit;
+            int ret, flag, sh;
+            static const int shifts[3] = {1, 8, 15};
+
+            /* add: no overflow */
+            p521_scalar_set_int(&x, 5);
+            p521_scalar_set_int(&y, 7);
+            ret = p521_scalar_add(&z, &x, &y);
+            p521_scalar_set_int(&expect, 12);
+            CHECK(ret == 0 && p521_scalar_eq(&z, &expect));
+            /* add: (n-1) + 2 == 1 with overflow */
+            p521_scalar_set_int(&y, 2);
+            ret = p521_scalar_add(&z, &n_minus_1, &y);
+            CHECK(ret == 1 && p521_scalar_is_one(&z));
+            /* add: 1 + (n-1) == n == 0 with overflow */
+            ret = p521_scalar_add(&z, &p521_scalar_one, &n_minus_1);
+            CHECK(ret == 1 && p521_scalar_is_zero(&z));
+            /* add: (n-1) + 0 does not overflow */
+            p521_scalar_set_int(&y, 0);
+            ret = p521_scalar_add(&z, &n_minus_1, &y);
+            CHECK(ret == 0 && p521_scalar_eq(&z, &n_minus_1));
+
+            /* cadd_bit in place at n-1 wraps to 0 */
+            x = n_minus_1;
+            p521_scalar_cadd_bit(&x, 0, 1);
+            CHECK(p521_scalar_is_zero(&x));
+            /* cadd_bit with flag == 0 at n-1 is a no-op */
+            x = n_minus_1;
+            p521_scalar_cadd_bit(&x, 0, 0);
+            CHECK(p521_scalar_eq(&x, &n_minus_1));
+            p521_scalar_cadd_bit(&x, 520, 0);
+            CHECK(p521_scalar_eq(&x, &n_minus_1));
+            /* 2^520 + 2^520 = 2^521 reduces mod n */
+            p521_scalar_set_int(&x, 0);
+            p521_scalar_cadd_bit(&x, 520, 1);
+            p521_scalar_cadd_bit(&x, 520, 1);
+            memset(w2, 0, sizeof(w2));
+            w2[0] = 0x02;
+            p521_scalar_set_b66_wide(&expect, w2);
+            CHECK(p521_scalar_eq(&x, &expect));
+
+            /* is_zero: a single bit anywhere makes the scalar non-zero. */
+            p521_scalar_set_int(&x, 0);
+            CHECK(p521_scalar_is_zero(&x));
+            for (wd = 0; wd < 8; wd++) {
+                for (k = 0; k < 4; k++) {
+                    bit = wd * 64U + offs[k];
+                    p521_scalar_set_int(&x, 0);
+                    p521_scalar_cadd_bit(&x, bit, 1);
+                    CHECK(!p521_scalar_is_zero(&x));
+                    CHECK(p521_scalar_is_one(&x) == (bit == 0));
+                }
+            }
+            for (bit = 512; bit <= 520; bit += 8) {
+                p521_scalar_set_int(&x, 0);
+                p521_scalar_cadd_bit(&x, bit, 1);
+                CHECK(!p521_scalar_is_zero(&x));
+                CHECK(!p521_scalar_is_one(&x));
+            }
+
+            /* is_one: true for 1, false when any upper limb is non-zero. */
+            CHECK(p521_scalar_is_one(&p521_scalar_one));
+            for (wd = 1; wd < 9; wd++) {
+                p521_scalar_set_int(&x, 1);
+                p521_scalar_cadd_bit(&x, wd * 64U, 1);
+                CHECK(!p521_scalar_is_one(&x));
+                CHECK(!p521_scalar_is_zero(&x));
+            }
+
+            /* cond_negate: value and returned sign for 0, 1, n-1 and a mid-range value. */
+            p521_scalar_set_int(&vals[0], 0);
+            p521_scalar_set_int(&vals[1], 1);
+            vals[2] = n_minus_1;
+            p521_scalar_half(&vals[3], &n_minus_1);
+            for (k = 0; k < 4; k++) {
+                for (flag = 0; flag < 2; flag++) {
+                    x = vals[k];
+                    ret = p521_scalar_cond_negate(&x, flag);
+                    if (flag == 0) {
+                        CHECK(ret == 1);
+                        CHECK(p521_scalar_eq(&x, &vals[k]));
+                    } else {
+                        CHECK(ret == -1);
+                        p521_scalar_add(&z, &x, &vals[k]);
+                        CHECK(p521_scalar_is_zero(&z));
+                        if (k == 0) CHECK(p521_scalar_is_zero(&x));
+                        if (k == 1) CHECK(p521_scalar_eq(&x, &n_minus_1));
+                        if (k == 2) CHECK(p521_scalar_is_one(&x));
+                    }
+                }
+            }
+
+            /* shr_int on full-width scalars: n-1, 2^520 and non-zero in every limb. */
+            memset(pat, 0, sizeof(pat));
+            pat[0] = 0x01;
+            for (k = 1; k < 66; k++) pat[k] = (unsigned char)(0x5a + k);
+            p521_scalar_set_b66(&vals[0], pat, &ov);
+            CHECK(ov == 0);
+            for (k = 0; k < 9; k++) CHECK(vals[0].d[k] != 0);
+            p521_scalar_set_int(&vals[1], 0);
+            p521_scalar_cadd_bit(&vals[1], 520, 1);
+            vals[2] = n_minus_1;
+            for (k = 0; k < 3; k++) {
+                for (sh = 0; sh < 3; sh++) {
+                    check_scalar_shr_int(&vals[k], shifts[sh]);
+                }
+            }
         }
 
         /* Zero rejected by seckey */
