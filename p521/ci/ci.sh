@@ -188,6 +188,13 @@ $WRAPPER_CMD "./$B/test_verify${EXE}"
 $WRAPPER_CMD "./$B/test_exhaustive${EXE}"
 $WRAPPER_CMD "./$B/test_exhaustive_order${EXE}"
 
+# Also cover the largest exhaustive window (order 61) with the struct 128-bit kernel.
+if [ "$WIDEMUL" = "int128_struct" ] && [ -z "$WRAPPER_CMD" ]; then
+    p521_compile $P521_ALL_CFLAGS $P521_DEFS $P521_INC -DEXHAUSTIVE_TEST_ORDER=61 \
+        src/tests_exhaustive.c src/precomputed_ecmult.c src/precomputed_ecmult_gen.c -o "$B/test_exhaustive_order61${EXE}"
+    "./$B/test_exhaustive_order61${EXE}"
+fi
+
 # 2b. Also run -DVERIFY builds on all non-Valgrind, non-MSan targets when not
 # already enabled by caller CPPFLAGS/CFLAGS (checks all limb/magnitude/coordinate invariants).
 RUN_VERIFY="yes"

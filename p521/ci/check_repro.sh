@@ -38,13 +38,17 @@ if [ -n "$(git status --porcelain -- p521/src/curves p521/src/testdata)" ]; then
 fi
 
 echo "=== [5/7] Re-running C precomputed table generators and checking git status/diff ==="
-make -C p521 ECMULT_WINDOW_SIZE=13 precompute
-if [ -n "$(git status --porcelain -- p521/src/precomputed_ecmult.c p521/src/precomputed_ecmult_gen.c)" ]; then
+for w in "" "-DUSE_FORCE_WIDEMUL_INT64"; do
+    echo "  -> precompute (${w:-default widemul})"
     make -C p521 clean
-    echo "FAIL: precomputed tables drifted from precompute_ecmult*.c!" >&2
-    git diff -- p521/src/precomputed_ecmult.c p521/src/precomputed_ecmult_gen.c
-    exit 1
-fi
+    make -C p521 ECMULT_WINDOW_SIZE=13 CFLAGS="-O2 $w" precompute
+    if [ -n "$(git status --porcelain -- p521/src/precomputed_ecmult.c p521/src/precomputed_ecmult_gen.c)" ]; then
+        make -C p521 clean
+        echo "FAIL: precomputed tables drifted from precompute_ecmult*.c (${w:-default widemul})!" >&2
+        git diff -- p521/src/precomputed_ecmult.c p521/src/precomputed_ecmult_gen.c
+        exit 1
+    fi
+done
 make -C p521 clean
 
 echo "=== [6/7] Checking strict C89 and C++17 co-inclusion with secp256k1.h ==="
