@@ -5,6 +5,8 @@
 #   make check-ctime           run constant-time tests under Valgrind
 #   make check-exhaustive-orders  run true EXHAUSTIVE_TEST_ORDER={7,17,61} builds
 #   make check-fuzz            run standalone ASan/UBSan fuzzer (4000 inputs)
+#   make check-fuzz-int64      same, built against the 21x25 (INT64) field backend
+#   make fuzz-libfuzzer-int64  libFuzzer run built against the 21x25 field backend
 #   make bench                 run tests, then apples-to-apples benchmarks vs secp256k1
 #   make precompute            regenerate precomputed_ecmult*.c tables
 #   ./bench.sh                 run benchmarks + machine details into one shareable report
@@ -147,6 +149,14 @@ $(B)/fuzz_p521_libfuzzer: fuzz/fuzz_p521.c $(PRECOMPUTED_ECMULT_C) $(P521_DEPS) 
 fuzz-libfuzzer: $(B)/fuzz_p521_libfuzzer
 	UBSAN_OPTIONS=halt_on_error=1:print_stacktrace=1 $(RUN_PREFIX)$(B)/fuzz_p521_libfuzzer -runs=5000 -max_len=256
 
+# Same fuzzers, forced onto the 21x25 field backend. A separate build directory
+# keeps these objects apart from the default 9x58 build.
+check-fuzz-int64:
+	$(MAKE) B=$(B)-int64 CFLAGS="$(CFLAGS) -DUSE_FORCE_WIDEMUL_INT64" check-fuzz
+
+fuzz-libfuzzer-int64:
+	$(MAKE) B=$(B)-int64 CFLAGS="$(CFLAGS) -DUSE_FORCE_WIDEMUL_INT64" fuzz-libfuzzer
+
 # ---- Benchmarks ------------------------------------------------------------
 
 $(B)/verify_bench_main.o: perf/verify_bench_main.c perf/bench_timer.h $(B)/.flags
@@ -187,4 +197,4 @@ bench: check-tests $(B)/verify_bench $(B)/fe_bench
 clean:
 	rm -rf $(B)
 
-.PHONY: all check check-tests check-ctime check-exhaustive-orders check-fuzz fuzz-libfuzzer bench precompute clean FORCE
+.PHONY: all check check-tests check-ctime check-exhaustive-orders check-fuzz fuzz-libfuzzer check-fuzz-int64 fuzz-libfuzzer-int64 bench precompute clean FORCE
