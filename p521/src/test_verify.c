@@ -159,6 +159,52 @@ static void test_wycheproof_ecdh(const secp521r1_context *ctx) {
     printf("  Wycheproof ECDH: %d valid, %d invalid PASSED.\n", n_valid, n_invalid);
 }
 
+/* Edge cases: pubkey_negate failure paths and compact signature overflow. */
+static void test_negate_and_compact_edges(const secp521r1_context *ctx) {
+    int illegal_cnt = 0;
+    secp521r1_context *tmp = secp521r1_context_clone(ctx);
+    secp521r1_pubkey zero_pk, pk, pk_orig;
+    unsigned char zero_buf[sizeof(secp521r1_pubkey)];
+    unsigned char sk[66];
+
+    CHECK(tmp != NULL);
+    secp521r1_context_set_illegal_callback(tmp, counting_illegal_cb, &illegal_cnt);
+    memset(&zero_pk, 0, sizeof(zero_pk));
+    memset(zero_buf, 0, sizeof(zero_buf));
+
+    /* NULL pubkey is an illegal argument. */
+    CHECK(secp521r1_ec_pubkey_negate(tmp, NULL) == 0);
+    CHECK(illegal_cnt == 1);
+
+    /* All-zero pubkey is rejected and stays zeroed. */
+    CHECK(secp521r1_ec_pubkey_negate(tmp, &zero_pk) == 0);
+    CHECK(illegal_cnt == 2);
+    CHECK(memcmp(&zero_pk, zero_buf, sizeof(zero_pk)) == 0);
+
+    /* A valid key negates, differs from the original, and negates back. */
+    set_small_be66(sk, 0x5a5a5U);
+    CHECK(secp521r1_ec_pubkey_create(ctx, &pk, sk) == 1);
+    pk_orig = pk;
+    CHECK(secp521r1_ec_pubkey_negate(ctx, &pk) == 1);
+    CHECK(secp521r1_ec_pubkey_cmp(ctx, &pk, &pk_orig) != 0);
+    CHECK(secp521r1_ec_pubkey_negate(ctx, &pk) == 1);
+    CHECK(secp521r1_ec_pubkey_cmp(ctx, &pk, &pk_orig) == 0);
+    CHECK(illegal_cnt == 2);
+    secp521r1_context_destroy(tmp);
+
+    /* Compact parse: scalars above the group order must fail and clear sig. */
+    {
+        secp521r1_ecdsa_signature sig;
+        unsigned char ff[132];
+        unsigned char zero_sig[sizeof(secp521r1_ecdsa_signature)];
+        memset(ff, 0xff, sizeof(ff));
+        memset(&sig, 0xaa, sizeof(sig));
+        memset(zero_sig, 0, sizeof(zero_sig));
+        CHECK(secp521r1_ecdsa_signature_parse_compact(ctx, &sig, ff) == 0);
+        CHECK(memcmp(&sig, zero_sig, sizeof(sig)) == 0);
+    }
+}
+
 /* 3. Roasbeef libp521/v4 packed66 vectors (HD + Schnorr + Adaptor + MuSig2 x 4). */
 static void test_roasbeef_vectors(const secp521r1_context *ctx) {
     unsigned char seed[64], sk3[66], sk5[66], out146[146], id32[32], pk66[66];
@@ -459,6 +505,8 @@ static void test_roasbeef_vectors(const secp521r1_context *ctx) {
         }
     }
     printf("  Roasbeef libp521/v4 packed66 (all 57 vectors: HD, Schnorr, Adaptor, MuSig2 x4) PASSED.\n");
+    test_negate_and_compact_edges(ctx);
+    printf("  pubkey_negate failure paths and compact signature overflow PASSED.\n");
 }
 
 /* 4. Silent Payments tests (unlabeled + labeled + tampered prevouts_summary + x=0). */
