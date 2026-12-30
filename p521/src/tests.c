@@ -108,6 +108,8 @@ static void run_field_tests(void) {
 
     buf[65] = 0xfe; /* p - 1 -> MUST be accepted */
     CHECK(p521_fe_set_bytes_limit(&a, buf) == 1);
+    /* p - 1 + 1 == p: only bumps limb 0 to its maximum, so no inter-limb carry runs here
+     * (the full carry cascade is exercised in the high-magnitude block below). */
     p521_fe_add_int(&a, 1);
     CHECK(p521_fe_normalizes_to_zero(&a) == 1);
 
@@ -132,33 +134,90 @@ static void run_field_tests(void) {
     p521_fe_sqr(&r2, &r);
     CHECK(p521_fe_equal(&r2, &p521_fe_one));
 
-    /* 3. Worst-case magnitude bounds stress test (MUL_MAG = 8, MAX_MAG = 32, fe_half = 16). */
+    /* 3. High-magnitude stress tests (MUL_MAG = 8, MAX_MAG = 32, fe_half = 16).
+     * get_bounds(m) is exactly 2m*p, i.e. congruent to zero, so comparing results built from it
+     * alone proves nothing. Each operand below lowers limb 0 by one so that its residue is
+     * -1 (mod p), which makes every check meaningful. */
     {
-        p521_fe b8, b8b, b16, b32, prod, prod_norm;
-        p521_fe_get_bounds(&b8, 8);
-        p521_fe_get_bounds(&b8b, 8);
-        p521_fe_mul(&prod, &b8, &b8b);
-        c = b8; p521_fe_normalize(&c);
-        p521_fe_sqr(&prod_norm, &c);
-        CHECK(p521_fe_equal(&prod, &prod_norm));
+        p521_fe x8, x8b, x16, x32, x, prod;
+        unsigned char one_bytes[66], pm1_bytes[66], pow519_bytes[66];
+        size_t li;
 
-        p521_fe_sqr(&prod, &b8);
-        CHECK(p521_fe_equal(&prod, &prod_norm));
+        memset(one_bytes, 0, 66);
+        one_bytes[65] = 1;
+        pm1_bytes[0] = 0x01;
+        memset(pm1_bytes + 1, 0xff, 65);
+        pm1_bytes[65] = 0xfe;
+        memset(pow519_bytes, 0, 66);
+        pow519_bytes[1] = 0x80;
 
-        p521_fe_get_bounds(&b16, 16);
-        c = b16; p521_fe_half(&c);
+        /* Magnitude-8 operand 16p - 1: n[0] = 16M-1, n[1..7] = 16M, n[8] = 16*TOPM. */
+        p521_fe_get_bounds(&x8, 8);
+        x8.n[0] -= 1;
+        x8b = x8;
+        p521_fe_mul(&prod, &x8, &x8b);
+        p521_fe_normalize(&prod);
+        p521_fe_get_bytes(buf, &prod);
+        CHECK(memcmp(buf, one_bytes, 66) == 0); /* (16p-1)^2 == 1 (mod p) */
+        p521_fe_sqr(&prod, &x8);
+        p521_fe_normalize(&prod);
+        p521_fe_get_bytes(buf, &prod);
+        CHECK(memcmp(buf, one_bytes, 66) == 0);
+        p521_fe_mul(&prod, &x8, &p521_fe_one);
+        p521_fe_normalize(&prod);
+        p521_fe_get_bytes(buf, &prod);
+        CHECK(memcmp(buf, pm1_bytes, 66) == 0); /* (16p-1)*1 == p-1 (mod p) */
+
+        /* Magnitude-16 operand 32p - 1 through half: 2 * half(x) must equal x. */
+        p521_fe_get_bounds(&x16, 16);
+        x16.n[0] -= 1;
+        c = x16; p521_fe_half(&c);
         d = c; p521_fe_add(&d, &c);
-        p521_fe_normalize(&b16);
-        CHECK(p521_fe_equal(&b16, &d));
+        p521_fe_normalize(&x16);
+        CHECK(!p521_fe_is_zero(&x16));
+        CHECK(p521_fe_equal(&x16, &d));
 
-        p521_fe_get_bounds(&b32, 32);
-        c = b32; p521_fe_normalize(&c);
-        d = b32; p521_fe_normalize_var(&d);
+        /* Magnitude-32 operand 64p - 1: not a multiple of p, so it must not normalize to zero. */
+        p521_fe_get_bounds(&x32, 32);
+        x32.n[0] -= 1;
+        CHECK(p521_fe_normalizes_to_zero(&x32) == 0);
+        CHECK(p521_fe_normalizes_to_zero_var(&x32) == 0);
+        c = x32; p521_fe_normalize(&c);
+        d = x32; p521_fe_normalize_var(&d);
         CHECK(p521_fe_equal(&c, &d));
-        /* b32 is a multiple of p, so it normalizes to zero! */
-        CHECK(p521_fe_normalizes_to_zero(&b32) == 1);
-        CHECK(p521_fe_normalizes_to_zero_var(&b32) == 1);
-        CHECK(p521_fe_is_zero(&c) == 1);
+        CHECK(!p521_fe_is_zero(&c));
+        p521_fe_get_bytes(buf, &c);
+        CHECK(memcmp(buf, pm1_bytes, 66) == 0);
+
+        /* Full nine-limb carry cascade: limbs of p with limb 0 bumped to 2^58 (value p + 1 = 2^521),
+         * which must normalize to 1 and square to 1. */
+        p521_fe_get_bounds(&x, 1);
+        for (li = 0; li < 8; li++) {
+            x.n[li] = P521_FE_M;
+        }
+        x.n[8] = P521_FE_TOPM;
+        x.n[0] += 1;
+        CHECK(p521_fe_normalizes_to_zero(&x) == 0);
+        CHECK(p521_fe_normalizes_to_zero_var(&x) == 0);
+        c = x; p521_fe_normalize(&c);
+        p521_fe_get_bytes(buf, &c);
+        CHECK(memcmp(buf, one_bytes, 66) == 0);
+        d = x; p521_fe_normalize_var(&d);
+        p521_fe_get_bytes(buf, &d);
+        CHECK(memcmp(buf, one_bytes, 66) == 0);
+        p521_fe_sqr(&prod, &x);
+        p521_fe_normalize(&prod);
+        p521_fe_get_bytes(buf, &prod);
+        CHECK(memcmp(buf, one_bytes, 66) == 0);
+
+        /* sqr(2^520) == 2^1040 == 2^519 (mod p). */
+        memset(buf, 0, 66);
+        buf[0] = 0x01;
+        CHECK(p521_fe_set_bytes_limit(&a, buf));
+        p521_fe_sqr(&prod, &a);
+        p521_fe_normalize(&prod);
+        p521_fe_get_bytes(buf, &prod);
+        CHECK(memcmp(buf, pow519_bytes, 66) == 0);
     }
 
     /* 4. Randomized algebraic identities + storage + cmov + sqrt/is_square. */
