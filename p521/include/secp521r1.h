@@ -292,6 +292,10 @@ SECP521R1_API SECP521R1_WARN_UNUSED_RESULT int secp521r1_ec_pubkey_create(
     const unsigned char *seckey66
 ) SECP521R1_ARG_NONNULL(1) SECP521R1_ARG_NONNULL(2) SECP521R1_ARG_NONNULL(3);
 
+/* Negate a secret key in place.
+ *
+ * Returns: 1 on success, 0 if the secret key is invalid (zero or >= n).
+ * On failure the 66 output bytes are set to zero. */
 SECP521R1_API SECP521R1_WARN_UNUSED_RESULT int secp521r1_ec_seckey_negate(
     const secp521r1_context *ctx,
     unsigned char *seckey66
@@ -302,6 +306,10 @@ SECP521R1_API SECP521R1_WARN_UNUSED_RESULT int secp521r1_ec_pubkey_negate(
     secp521r1_pubkey *pubkey
 ) SECP521R1_ARG_NONNULL(1) SECP521R1_ARG_NONNULL(2);
 
+/* Add a tweak to a secret key in place.
+ *
+ * Returns: 1 on success, 0 if the secret key or tweak is invalid (tweak >= n)
+ * or the result would be zero. On failure the 66 key bytes are set to zero. */
 SECP521R1_API SECP521R1_WARN_UNUSED_RESULT int secp521r1_ec_seckey_tweak_add(
     const secp521r1_context *ctx,
     unsigned char *seckey66,
@@ -314,6 +322,10 @@ SECP521R1_API SECP521R1_WARN_UNUSED_RESULT int secp521r1_ec_pubkey_tweak_add(
     const unsigned char *tweak66
 ) SECP521R1_ARG_NONNULL(1) SECP521R1_ARG_NONNULL(2) SECP521R1_ARG_NONNULL(3);
 
+/* Multiply a secret key by a tweak in place.
+ *
+ * Returns: 1 on success, 0 if the secret key or tweak is invalid (zero or >= n).
+ * On failure the 66 key bytes are set to zero. */
 SECP521R1_API SECP521R1_WARN_UNUSED_RESULT int secp521r1_ec_seckey_tweak_mul(
     const secp521r1_context *ctx,
     unsigned char *seckey66,

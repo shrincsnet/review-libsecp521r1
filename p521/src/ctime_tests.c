@@ -113,6 +113,27 @@ static void run_field_scalar_group_ctime_tests(void) {
     SECP256K1_CHECKMEM_DEFINE(buf, sizeof(buf));
     SECP256K1_CHECKMEM_DEFINE(buf2, sizeof(buf2));
 
+    /* cadd_bit carry chain: secret r = 2^512 - 1, bit 0, secret flag => 2^512. */
+    {
+        unsigned char rb[66], expect[66], got[66];
+        p521_scalar rs;
+        int ov2, fl;
+        memset(rb, 0xff, sizeof(rb));
+        rb[0] = 0;
+        rb[1] = 0;
+        memset(expect, 0, sizeof(expect));
+        expect[1] = 1;
+        SECP256K1_CHECKMEM_UNDEFINE(rb, sizeof(rb));
+        p521_scalar_set_b66(&rs, rb, &ov2);
+        fl = (int)(rb[65] & 1);
+        p521_scalar_cadd_bit(&rs, 0, fl);
+        SECP256K1_CHECKMEM_DEFINE(&rs, sizeof(rs));
+        SECP256K1_CHECKMEM_DEFINE(&ov2, sizeof(ov2));
+        SECP256K1_CHECKMEM_DEFINE(rb, sizeof(rb));
+        p521_scalar_get_b66(got, &rs);
+        CHECK(memcmp(got, expect, sizeof(expect)) == 0);
+    }
+
     /* Constant-time unified Brier-Joye group addition & doubling (a = -3). */
     {
         p521_gej gj, res;
@@ -501,6 +522,75 @@ static void run_api_ctime_tests(secp521r1_context *ctx) {
                 SECP256K1_CHECKMEM_DEFINE(&bad_rsig, sizeof(bad_rsig));
                 CHECK(ret == 0);
                 CHECK(memcmp(bad_rsig.data, z133, 133) == 0);
+
+                /* Secret-key negate / tweak_add / tweak_mul with an invalid secret key:
+                 * must fail and leave 66 zero bytes. */
+                {
+                    unsigned char w[66];
+
+                    memcpy(w, bad_keys[bidx], 66);
+                    ret = secp521r1_ec_seckey_negate(ctx, w);
+                    SECP256K1_CHECKMEM_DEFINE(&ret, sizeof(ret));
+                    SECP256K1_CHECKMEM_DEFINE(w, sizeof(w));
+                    CHECK(ret == 0);
+                    CHECK(memcmp(w, z133, 66) == 0);
+
+                    memcpy(w, bad_keys[bidx], 66);
+                    ret = secp521r1_ec_seckey_tweak_add(ctx, w, tweak);
+                    SECP256K1_CHECKMEM_DEFINE(&ret, sizeof(ret));
+                    SECP256K1_CHECKMEM_DEFINE(w, sizeof(w));
+                    CHECK(ret == 0);
+                    CHECK(memcmp(w, z133, 66) == 0);
+
+                    memcpy(w, bad_keys[bidx], 66);
+                    ret = secp521r1_ec_seckey_tweak_mul(ctx, w, tweak);
+                    SECP256K1_CHECKMEM_DEFINE(&ret, sizeof(ret));
+                    SECP256K1_CHECKMEM_DEFINE(w, sizeof(w));
+                    CHECK(ret == 0);
+                    CHECK(memcmp(w, z133, 66) == 0);
+                }
+
+                /* Valid secret key with failing tweaks: out of range (>= n), zero
+                 * multiplicative tweak, and an additive tweak that sums to zero. */
+                {
+                    unsigned char w[66], tw_big[66], tw_zero[66], tw_neg[66];
+                    p521_scalar ks, ns;
+                    int kov;
+
+                    memset(tw_big, 0xff, sizeof(tw_big));
+                    memset(tw_zero, 0, sizeof(tw_zero));
+                    p521_scalar_set_b66(&ks, key2, &kov);
+                    p521_scalar_negate(&ns, &ks);
+                    p521_scalar_get_b66(tw_neg, &ns);
+
+                    memcpy(w, key2, 66);
+                    ret = secp521r1_ec_seckey_tweak_add(ctx, w, tw_big);
+                    SECP256K1_CHECKMEM_DEFINE(&ret, sizeof(ret));
+                    SECP256K1_CHECKMEM_DEFINE(w, sizeof(w));
+                    CHECK(ret == 0);
+                    CHECK(memcmp(w, z133, 66) == 0);
+
+                    memcpy(w, key2, 66);
+                    ret = secp521r1_ec_seckey_tweak_add(ctx, w, tw_neg);
+                    SECP256K1_CHECKMEM_DEFINE(&ret, sizeof(ret));
+                    SECP256K1_CHECKMEM_DEFINE(w, sizeof(w));
+                    CHECK(ret == 0);
+                    CHECK(memcmp(w, z133, 66) == 0);
+
+                    memcpy(w, key2, 66);
+                    ret = secp521r1_ec_seckey_tweak_mul(ctx, w, tw_big);
+                    SECP256K1_CHECKMEM_DEFINE(&ret, sizeof(ret));
+                    SECP256K1_CHECKMEM_DEFINE(w, sizeof(w));
+                    CHECK(ret == 0);
+                    CHECK(memcmp(w, z133, 66) == 0);
+
+                    memcpy(w, key2, 66);
+                    ret = secp521r1_ec_seckey_tweak_mul(ctx, w, tw_zero);
+                    SECP256K1_CHECKMEM_DEFINE(&ret, sizeof(ret));
+                    SECP256K1_CHECKMEM_DEFINE(w, sizeof(w));
+                    CHECK(ret == 0);
+                    CHECK(memcmp(w, z133, 66) == 0);
+                }
 
                 ret = secp521r1_ecdh(ctx, bad_sh, &pk2, bad_keys[bidx], NULL, NULL);
                 SECP256K1_CHECKMEM_DEFINE(&ret, sizeof(ret));
