@@ -216,6 +216,10 @@ static void test_roasbeef_vectors(const secp521r1_context *ctx) {
         CHECK(secp521r1_hd_xpub_serialize(ctx, out146, &np) == 1);
         CHECK(memcmp(out146, p521_rv_hd_hd_normal_public, 146) == 0);
         CHECK(memcmp(out146 + 80, p521_rv_shake_normalPub, 66) == 0);
+        /* The normal-child key identifier vector was previously never compared. */
+        CHECK(secp521r1_hd_xpub_pubkey(ctx, &pk, &np) == 1);
+        CHECK(secp521r1_hd_key_id(ctx, id32, &pk) == 1);
+        CHECK(memcmp(id32, p521_rv_hd_hd_normal_id, 32) == 0);
         /* Hardened public derivation MUST fail */
         CHECK(secp521r1_hd_derive_pub(ctx, &np_from_pub, &hp, (unsigned int)SECP521R1_HD_HARDENED_BIT) == 0);
     }
@@ -456,6 +460,70 @@ static void test_roasbeef_vectors(const secp521r1_context *ctx) {
             CHECK(secp521r1_schnorrsig_verify(ctx, final_sig, msg32, 32, &agg_pk) == 1);
             CHECK(secp521r1_adaptor_extract(ctx, extracted, final_sig, presig, &adap_pk) == 1);
             CHECK(memcmp(extracted, adap_sk, 66) == 0);
+        }
+    }
+    {
+        /* Compressed SEC1 export of the four packed keys with 65 trailing zero bytes:
+         * x = 0 and x = 2^520, each at even and odd y. Expected bytes are written out by hand. */
+        static const unsigned char packed_first[4] = {0x00, 0x80, 0x01, 0x81};
+        static const unsigned char sec1_prefix[4] = {0x02, 0x03, 0x02, 0x03};
+        static const unsigned char sec1_x_top[4] = {0x00, 0x00, 0x01, 0x01};
+        int ei;
+        for (ei = 0; ei < 4; ei++) {
+            unsigned char epacked[66], eback[66], eexp67[67], egot67[67];
+            secp521r1_pubkey epk, epk2;
+            size_t elen;
+
+            memset(epacked, 0, sizeof(epacked));
+            epacked[0] = packed_first[ei];
+            memset(eexp67, 0, sizeof(eexp67));
+            eexp67[0] = sec1_prefix[ei];
+            eexp67[1] = sec1_x_top[ei];
+
+            CHECK(secp521r1_ec_pubkey_parse(ctx, &epk, epacked, 66) == 1);
+            elen = 67;
+            CHECK(secp521r1_ec_pubkey_serialize(ctx, egot67, &elen, &epk, SECP521R1_EC_COMPRESSED) == 1);
+            CHECK(elen == 67);
+            CHECK(memcmp(egot67, eexp67, 67) == 0);
+
+            CHECK(secp521r1_ec_pubkey_parse(ctx, &epk2, egot67, 67) == 1);
+            elen = 66;
+            CHECK(secp521r1_ec_pubkey_serialize(ctx, eback, &elen, &epk2, SECP521R1_EC_PACKED) == 1);
+            CHECK(elen == 66);
+            CHECK(memcmp(eback, epacked, 66) == 0);
+        }
+    }
+    {
+        /* HD key IDs for k=1 (packed byte 0 = 0x00) and k=n-1 (packed byte 0 = 0x80):
+         * the packed66 route, the compressed SEC1 route and a direct hash of the packed
+         * bytes must all give the same 32-byte identifier. */
+        static const unsigned char want_first[2] = {0x00, 0x80};
+        int ki;
+        for (ki = 0; ki < 2; ki++) {
+            unsigned char ksk[66], kpacked[66], ksec1[67], id_packed[32], id_sec1[32], id_direct[32];
+            secp521r1_pubkey kpk, kpk_packed, kpk_sec1;
+            size_t klen;
+
+            set_small_be66(ksk, 1);
+            if (ki == 1) {
+                CHECK(secp521r1_ec_seckey_negate(ctx, ksk) == 1);
+            }
+            CHECK(secp521r1_ec_pubkey_create(ctx, &kpk, ksk) == 1);
+            klen = 66;
+            CHECK(secp521r1_ec_pubkey_serialize(ctx, kpacked, &klen, &kpk, SECP521R1_EC_PACKED) == 1);
+            CHECK(klen == 66);
+            CHECK(kpacked[0] == want_first[ki]);
+            klen = 67;
+            CHECK(secp521r1_ec_pubkey_serialize(ctx, ksec1, &klen, &kpk, SECP521R1_EC_COMPRESSED) == 1);
+            CHECK(klen == 67);
+
+            CHECK(secp521r1_ec_pubkey_parse(ctx, &kpk_packed, kpacked, 66) == 1);
+            CHECK(secp521r1_ec_pubkey_parse(ctx, &kpk_sec1, ksec1, 67) == 1);
+            CHECK(secp521r1_hd_key_id(ctx, id_packed, &kpk_packed) == 1);
+            CHECK(secp521r1_hd_key_id(ctx, id_sec1, &kpk_sec1) == 1);
+            CHECK(secp521r1_tagged_shake256(ctx, id_direct, 32, (const unsigned char *)"hd/id", 5, kpacked, 66) == 1);
+            CHECK(memcmp(id_packed, id_direct, 32) == 0);
+            CHECK(memcmp(id_sec1, id_direct, 32) == 0);
         }
     }
     printf("  Roasbeef libp521/v4 packed66 (all 57 vectors: HD, Schnorr, Adaptor, MuSig2 x4) PASSED.\n");
