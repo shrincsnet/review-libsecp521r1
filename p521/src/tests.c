@@ -460,6 +460,27 @@ static void gej_mul_simple(p521_gej *r, const p521_ge *p, const p521_scalar *k) 
     }
 }
 
+static void check_gej_canonical_infinity(const p521_gej *r) {
+    CHECK(r->infinity == 1);
+    CHECK(p521_gej_is_infinity(r));
+    CHECK(p521_fe_normalizes_to_zero_var(&r->x));
+    CHECK(p521_fe_normalizes_to_zero_var(&r->y));
+    CHECK(p521_fe_normalizes_to_zero_var(&r->z));
+}
+
+static void check_double_var_infinity(const p521_gej *in) {
+    p521_gej r;
+    p521_fe rzr;
+
+    p521_gej_double_var(&r, in, NULL);
+    check_gej_canonical_infinity(&r);
+
+    p521_fe_set_int(&rzr, 7);
+    p521_gej_double_var(&r, in, &rzr);
+    check_gej_canonical_infinity(&r);
+    CHECK(p521_fe_equal(&rzr, &p521_fe_one));
+}
+
 static void run_group_tests(void) {
     size_t i;
     int iter;
@@ -641,6 +662,111 @@ static void run_group_tests(void) {
             p521_ge_set_gej_var(&p2, &res_ct);
             CHECK(p521_ge_eq_var(&p2, &p1));
         }
+    }
+    /* 5. Infinity, doubling and cancellation branches of the batch conversion,
+     *    add_zinv_var and double_var helpers. */
+    {
+        static const unsigned int masks[8] = { 0x00U, 0xFFU, 0x01U, 0x80U, 0xA5U, 0x5AU, 0x81U, 0x7EU };
+        p521_gej fin[8], arr[8], a2, tmp, r, wantj, aj, pj, negj;
+        p521_ge out[8], wantg, pa, neg, scaled;
+        p521_fe z, zinv;
+        size_t k, n, m;
+
+        a2 = gj;
+        for (k = 0; k < 8; k++) {
+            fin[k] = a2;
+            random_fe_non_zero(&z);
+            p521_gej_rescale(&fin[k], &z);
+            p521_gej_double(&a2, &a2);
+            p521_gej_add_ge(&a2, &a2, &g);
+        }
+
+        /* 5a. set_all_gej_var: empty, all-infinity and mixed batches vs single conversion. */
+        for (m = 0; m < 8; m++) {
+            for (n = 0; n <= 8; n++) {
+                for (k = 0; k < 8; k++) {
+                    if ((masks[m] >> k) & 1U) {
+                        arr[k] = infj;
+                    } else {
+                        arr[k] = fin[k];
+                    }
+                    out[k] = g;
+                }
+                p521_ge_set_all_gej_var(out, arr, n);
+                for (k = 0; k < 8; k++) {
+                    if (k >= n) {
+                        /* Entries beyond the batch length must be untouched. */
+                        CHECK(!out[k].infinity);
+                        CHECK(p521_ge_eq_var(&out[k], &g));
+                    } else if (arr[k].infinity) {
+                        CHECK(p521_ge_is_infinity(&out[k]));
+                    } else {
+                        tmp = arr[k];
+                        p521_ge_set_gej_var(&wantg, &tmp);
+                        CHECK(!out[k].infinity);
+                        CHECK(p521_ge_is_valid_var(&out[k]));
+                        CHECK(p521_ge_eq_var(&out[k], &wantg));
+                    }
+                }
+            }
+        }
+
+        /* 5b. add_zinv_var: P+P, P+(-P), O+P, P+O and O+O against the generic add. */
+        aj = fin[2];
+        tmp = fin[2];
+        p521_ge_set_gej_var(&pa, &tmp);
+        p521_gej_set_ge(&pj, &pa);
+        p521_gej_neg(&negj, &pj);
+        random_fe_non_zero(&z);
+        p521_fe_inv_var(&zinv, &z);
+
+        /* P + P */
+        p521_ge_set_ge_zinv(&scaled, &pa, &z);
+        p521_gej_add_zinv_var(&r, &aj, &scaled, &zinv);
+        p521_gej_add_var(&wantj, &aj, &pj, NULL);
+        p521_gej_double(&tmp, &aj);
+        CHECK(!r.infinity);
+        CHECK(p521_gej_eq_var(&r, &wantj));
+        CHECK(p521_gej_eq_var(&r, &tmp));
+
+        /* P + (-P) */
+        p521_ge_neg(&neg, &pa);
+        p521_ge_set_ge_zinv(&scaled, &neg, &z);
+        p521_gej_add_zinv_var(&r, &aj, &scaled, &zinv);
+        p521_gej_add_var(&wantj, &aj, &negj, NULL);
+        CHECK(p521_gej_is_infinity(&r));
+        CHECK(p521_gej_is_infinity(&wantj));
+
+        /* O + P */
+        p521_ge_set_ge_zinv(&scaled, &pa, &z);
+        p521_gej_add_zinv_var(&r, &infj, &scaled, &zinv);
+        p521_gej_add_var(&wantj, &infj, &pj, NULL);
+        CHECK(!r.infinity);
+        CHECK(p521_gej_eq_var(&r, &wantj));
+        CHECK(p521_gej_eq_var(&r, &pj));
+
+        /* P + O */
+        p521_gej_add_zinv_var(&r, &aj, &inf, &zinv);
+        CHECK(!r.infinity);
+        CHECK(p521_gej_eq_var(&r, &aj));
+
+        /* O + O */
+        p521_gej_add_zinv_var(&r, &infj, &inf, &zinv);
+        CHECK(p521_gej_is_infinity(&r));
+
+        /* 5c. double_var on flagged infinity: canonical z = 0, unit z, and unit z
+         *     with non-zero coordinates; with and without the ratio output. */
+        check_double_var_infinity(&infj);
+        p521_gej_set_ge(&tmp, &inf);
+        check_double_var_infinity(&tmp);
+        p521_gej_set_ge(&tmp, &g);
+        tmp.infinity = 1;
+        check_double_var_infinity(&tmp);
+        /* In-place call. */
+        p521_gej_set_ge(&tmp, &g);
+        tmp.infinity = 1;
+        p521_gej_double_var(&tmp, &tmp, NULL);
+        check_gej_canonical_infinity(&tmp);
     }
     printf("  group (a = -3, x = 0, degenerate Brier-Joye) tests passed.\n");
 }

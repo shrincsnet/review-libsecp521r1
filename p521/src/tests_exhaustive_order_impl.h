@@ -117,6 +117,9 @@ static void ex_test_scalar(void) {
 
 static void ex_test_group(const p521_ge *group, const p521_gej *groupj) {
     int i, j;
+    p521_fe z2, z2inv;
+    p521_fe_set_int(&z2, 2);
+    p521_fe_inv_var(&z2inv, &z2);
     for (i = 0; i < EXHAUSTIVE_TEST_ORDER; i++) {
         p521_gej d_ct, d_vt, neg_j;
         p521_ge d_ge, neg_ge;
@@ -134,11 +137,19 @@ static void ex_test_group(const p521_ge *group, const p521_gej *groupj) {
 
         for (j = 0; j < EXHAUSTIVE_TEST_ORDER; j++) {
             int sum_idx = (i + j) % EXHAUSTIVE_TEST_ORDER;
-            p521_gej s_var, s_ge_var, s_ge_ct;
+            p521_gej s_var, s_ge_var, s_ge_ct, s_zinv;
+            p521_ge scaled;
             p521_gej_add_var(&s_var, &groupj[i], &groupj[j], NULL);
             CHECK_EX(p521_gej_eq_var(&s_var, &groupj[sum_idx]), "ex gej_add_var", i * EXHAUSTIVE_TEST_ORDER + j);
             p521_gej_add_ge_var(&s_ge_var, &groupj[i], &group[j], NULL);
             CHECK_EX(p521_gej_eq_var(&s_ge_var, &groupj[sum_idx]), "ex gej_add_ge_var", i * EXHAUSTIVE_TEST_ORDER + j);
+            p521_gej_add_zinv_var(&s_zinv, &groupj[i], &group[j], &p521_fe_one);
+            CHECK_EX(p521_gej_eq_var(&s_zinv, &groupj[sum_idx]), "ex gej_add_zinv_var", i * EXHAUSTIVE_TEST_ORDER + j);
+            if (j != 0) {
+                p521_ge_set_ge_zinv(&scaled, &group[j], &z2);
+                p521_gej_add_zinv_var(&s_zinv, &groupj[i], &scaled, &z2inv);
+                CHECK_EX(p521_gej_eq_var(&s_zinv, &groupj[sum_idx]), "ex gej_add_zinv_var scaled", i * EXHAUSTIVE_TEST_ORDER + j);
+            }
             if (j != 0) {
                 /* Brier-Joye CT unified addition requires non-infinity affine b. */
                 p521_gej_add_ge(&s_ge_ct, &groupj[i], &group[j]);
