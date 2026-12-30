@@ -159,6 +159,42 @@ static void test_wycheproof_ecdh(const secp521r1_context *ctx) {
     printf("  Wycheproof ECDH: %d valid, %d invalid PASSED.\n", n_valid, n_invalid);
 }
 
+/* Boundary tweaks for secp521r1_keypair_tweak_add: zero, n, and -sk. */
+static void test_keypair_tweak_add_boundaries(const secp521r1_context *ctx) {
+    unsigned char sk[66], zero66[66], n66[66], neg_sk[66];
+    secp521r1_keypair kp, orig, zero_kp;
+
+    set_small_be66(sk, 0x1234567U);
+    memset(zero66, 0, sizeof(zero66));
+    memset(&zero_kp, 0, sizeof(zero_kp));
+
+    /* n = (n - 1) + 1, where n - 1 is -1 mod n. */
+    set_small_be66(n66, 1);
+    CHECK(secp521r1_ec_seckey_negate(ctx, n66) == 1);
+    n66[65] = (unsigned char)(n66[65] + 1);
+
+    memcpy(neg_sk, sk, sizeof(neg_sk));
+    CHECK(secp521r1_ec_seckey_negate(ctx, neg_sk) == 1);
+
+    CHECK(secp521r1_keypair_create(ctx, &orig, sk) == 1);
+
+    /* Zero tweak succeeds and leaves the keypair unchanged. */
+    kp = orig;
+    CHECK(secp521r1_keypair_tweak_add(ctx, &kp, zero66) == 1);
+    CHECK(memcmp(&kp, &orig, sizeof(kp)) == 0);
+
+    /* Tweak equal to the group order fails and clears the keypair. */
+    kp = orig;
+    CHECK(secp521r1_keypair_tweak_add(ctx, &kp, n66) == 0);
+    CHECK(memcmp(&kp, &zero_kp, sizeof(kp)) == 0);
+
+    /* Tweak equal to -sk would give a zero secret key: fails and clears the keypair. */
+    kp = orig;
+    CHECK(secp521r1_keypair_tweak_add(ctx, &kp, neg_sk) == 0);
+    CHECK(memcmp(&kp, &zero_kp, sizeof(kp)) == 0);
+    printf("  keypair_tweak_add zero / n / -sk boundaries PASSED.\n");
+}
+
 /* 3. Roasbeef libp521/v4 packed66 vectors (HD + Schnorr + Adaptor + MuSig2 x 4). */
 static void test_roasbeef_vectors(const secp521r1_context *ctx) {
     unsigned char seed[64], sk3[66], sk5[66], out146[146], id32[32], pk66[66];
@@ -458,6 +494,7 @@ static void test_roasbeef_vectors(const secp521r1_context *ctx) {
             CHECK(memcmp(extracted, adap_sk, 66) == 0);
         }
     }
+    test_keypair_tweak_add_boundaries(ctx);
     printf("  Roasbeef libp521/v4 packed66 (all 57 vectors: HD, Schnorr, Adaptor, MuSig2 x4) PASSED.\n");
 }
 
