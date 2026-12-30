@@ -54,7 +54,12 @@ SECP521R1_API SECP521R1_WARN_UNUSED_RESULT int secp521r1_adaptor_preverify(
     const secp521r1_pubkey *adaptor_point
 ) SECP521R1_ARG_NONNULL(1) SECP521R1_ARG_NONNULL(2) SECP521R1_ARG_NONNULL(5) SECP521R1_ARG_NONNULL(6);
 
-/* Complete a pre-signature using the 66-byte adaptor secret t (s = z + t mod n). */
+/* Complete a pre-signature using the 66-byte adaptor secret t (s = z + t mod n).
+ * On return 1, packed66(R) || BE66(s) is written to sig132; s may be zero, in which case
+ * the BE66(s) half is 66 zero bytes and the signature is still valid.
+ * On return 0, z or t was rejected (out of range, or t is zero) and all 132 output
+ * bytes are set to zero. Use the return value, not the output bytes, to tell success
+ * from failure. */
 SECP521R1_API SECP521R1_WARN_UNUSED_RESULT int secp521r1_adaptor_adapt(
     const secp521r1_context *ctx,
     unsigned char *sig132,
@@ -63,7 +68,9 @@ SECP521R1_API SECP521R1_WARN_UNUSED_RESULT int secp521r1_adaptor_adapt(
 ) SECP521R1_ARG_NONNULL(1) SECP521R1_ARG_NONNULL(2) SECP521R1_ARG_NONNULL(3) SECP521R1_ARG_NONNULL(4);
 
 /* Extract the 66-byte adaptor secret t = (s - z) mod n from a completed signature and
- * pre-signature, verifying that t * G == adaptor_point (if adaptor_point != NULL). */
+ * pre-signature, verifying that t * G == adaptor_point (if adaptor_point != NULL).
+ * Passing adaptor_point == NULL skips the t * G == adaptor_point check, so callers must
+ * verify both sig132 and presig132 themselves before relying on the extracted secret. */
 SECP521R1_API SECP521R1_WARN_UNUSED_RESULT int secp521r1_adaptor_extract(
     const secp521r1_context *ctx,
     unsigned char *adaptor_secret66,
