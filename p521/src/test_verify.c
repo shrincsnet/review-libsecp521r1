@@ -159,6 +159,150 @@ static void test_wycheproof_ecdh(const secp521r1_context *ctx) {
     printf("  Wycheproof ECDH: %d valid, %d invalid PASSED.\n", n_valid, n_invalid);
 }
 
+/* Independent FIPS 202 reference (structured differently from the library):
+ * lanes as A[x][y], round constants from the spec LFSR, rotation offsets from
+ * the spec's (x,y) -> (y, 2x+3y) walk. */
+static uint64_t ref_rol64(uint64_t x, unsigned int n) {
+    n &= 63U;
+    return n ? ((x << n) | (x >> (64U - n))) : x;
+}
+
+static int ref_lfsr_bit(unsigned int t) {
+    unsigned int R = 1, i;
+    for (i = 0; i < t % 255U; i++) {
+        R <<= 1;
+        if (R & 0x100U) R ^= 0x171U;
+    }
+    return (int)(R & 1U);
+}
+
+static void ref_keccak_f1600(uint64_t A[5][5]) {
+    unsigned int rot[5][5];
+    unsigned int ir, j, t, x, y;
+    unsigned int cx = 1, cy = 0;
+
+    memset(rot, 0, sizeof(rot));
+    for (t = 0; t < 24; t++) {
+        unsigned int ny;
+        rot[cx][cy] = ((t + 1U) * (t + 2U) / 2U) % 64U;
+        ny = (2U * cx + 3U * cy) % 5U;
+        cx = cy;
+        cy = ny;
+    }
+    for (ir = 0; ir < 24; ir++) {
+        uint64_t C[5], D[5], B[5][5], rc = 0;
+        for (x = 0; x < 5; x++) {
+            C[x] = A[x][0] ^ A[x][1] ^ A[x][2] ^ A[x][3] ^ A[x][4];
+        }
+        for (x = 0; x < 5; x++) {
+            D[x] = C[(x + 4) % 5] ^ ref_rol64(C[(x + 1) % 5], 1);
+        }
+        for (x = 0; x < 5; x++) {
+            for (y = 0; y < 5; y++) A[x][y] ^= D[x];
+        }
+        for (x = 0; x < 5; x++) {
+            for (y = 0; y < 5; y++) {
+                B[y][(2U * x + 3U * y) % 5U] = ref_rol64(A[x][y], rot[x][y]);
+            }
+        }
+        for (x = 0; x < 5; x++) {
+            for (y = 0; y < 5; y++) {
+                A[x][y] = B[x][y] ^ ((~B[(x + 1) % 5][y]) & B[(x + 2) % 5][y]);
+            }
+        }
+        for (j = 0; j < 7; j++) {
+            if (ref_lfsr_bit(j + 7U * ir)) {
+                rc |= ((uint64_t)1) << ((1U << j) - 1U);
+            }
+        }
+        A[0][0] ^= rc;
+    }
+}
+
+/* SHAKE256 with a 32-byte output; inlen must be < 400. */
+static void ref_shake256_32(unsigned char out[32], const unsigned char *in, size_t inlen) {
+    unsigned char padded[544];
+    uint64_t A[5][5];
+    size_t plen = ((inlen / 136U) + 1U) * 136U;
+    size_t off, i;
+    int b;
+
+    CHECK(inlen < 400);
+    memset(padded, 0, sizeof(padded));
+    if (inlen > 0) memcpy(padded, in, inlen);
+    padded[inlen] ^= 0x1f;
+    padded[plen - 1] ^= 0x80;
+    memset(A, 0, sizeof(A));
+    for (off = 0; off < plen; off += 136U) {
+        for (i = 0; i < 17; i++) {
+            uint64_t lane = 0;
+            for (b = 7; b >= 0; b--) {
+                lane = (lane << 8) | padded[off + 8U * i + (size_t)b];
+            }
+            A[i % 5][i / 5] ^= lane;
+        }
+        ref_keccak_f1600(A);
+    }
+    for (i = 0; i < 4; i++) {
+        uint64_t lane = A[i % 5][i / 5];
+        for (b = 0; b < 8; b++) {
+            out[8U * i + (size_t)b] = (unsigned char)(lane >> (8 * b));
+        }
+    }
+}
+
+static size_t ref_put_frame(unsigned char *dst, const unsigned char *data, size_t len) {
+    int b;
+    for (b = 0; b < 8; b++) {
+        dst[b] = (unsigned char)(((uint64_t)len) >> (8 * (7 - b)));
+    }
+    if (len > 0) memcpy(dst + 8, data, len);
+    return 8U + len;
+}
+
+/* Pin SHAKE256 padding around the 136-byte rate (absorbed length 135 mod 136
+ * puts both padding bits in one byte) against the independent reference. */
+static void test_tagged_shake256_padding_boundary(const secp521r1_context *ctx) {
+    static const unsigned char empty_expected[32] = {
+        0x46,0xb9,0xdd,0x2b,0x0b,0xa8,0x8d,0x13,0x23,0x3b,0x3f,0xeb,0x74,0x3e,0xeb,0x24,
+        0x3f,0xcd,0x52,0xea,0x62,0xb8,0x1b,0x82,0xb5,0x0c,0x27,0x64,0x6e,0xd5,0x76,0x2f
+    };
+    static const size_t msglens[] = { 0, 1, 74, 75, 76, 77, 78, 211, 212, 213, 300 };
+    static const unsigned char suite[10] = { 'l','i','b','p','5','2','1','/','v','4' };
+    static const unsigned char hashname[8] = { 'S','H','A','K','E','2','5','6' };
+    static const unsigned char tag[1] = { 't' };
+    unsigned char msg[300], in[400], expected[32], got[32], outlen_be[8];
+    unsigned char dummy = 0;
+    size_t k, i, n;
+
+    /* Sanity-check the reference itself against the FIPS 202 empty-input vector. */
+    ref_shake256_32(expected, &dummy, 0);
+    CHECK(memcmp(expected, empty_expected, 32) == 0);
+
+    for (i = 0; i < sizeof(msg); i++) msg[i] = (unsigned char)(i * 7U + 3U);
+    ref_put_frame(outlen_be, NULL, 0);
+    outlen_be[7] = 32;
+
+    for (k = 0; k < sizeof(msglens) / sizeof(msglens[0]); k++) {
+        size_t msglen = msglens[k];
+        n = 0;
+        n += ref_put_frame(in + n, suite, sizeof(suite));
+        n += ref_put_frame(in + n, hashname, sizeof(hashname));
+        n += ref_put_frame(in + n, tag, sizeof(tag));
+        memcpy(in + n, outlen_be, 8);
+        n += 8;
+        n += ref_put_frame(in + n, msg, msglen);
+        CHECK(n == 59U + msglen);
+        if (msglen == 76 || msglen == 212) {
+            CHECK(n % 136U == 135U);
+        }
+        ref_shake256_32(expected, in, n);
+        CHECK(secp521r1_tagged_shake256(ctx, got, 32, tag, sizeof(tag), msg, msglen) == 1);
+        CHECK(memcmp(got, expected, 32) == 0);
+    }
+    printf("  SHAKE256 padding boundary vs independent FIPS 202 reference PASSED.\n");
+}
+
 /* 3. Roasbeef libp521/v4 packed66 vectors (HD + Schnorr + Adaptor + MuSig2 x 4). */
 static void test_roasbeef_vectors(const secp521r1_context *ctx) {
     unsigned char seed[64], sk3[66], sk5[66], out146[146], id32[32], pk66[66];
@@ -458,6 +602,7 @@ static void test_roasbeef_vectors(const secp521r1_context *ctx) {
             CHECK(memcmp(extracted, adap_sk, 66) == 0);
         }
     }
+    test_tagged_shake256_padding_boundary(ctx);
     printf("  Roasbeef libp521/v4 packed66 (all 57 vectors: HD, Schnorr, Adaptor, MuSig2 x4) PASSED.\n");
 }
 
