@@ -159,6 +159,143 @@ static void test_wycheproof_ecdh(const secp521r1_context *ctx) {
     printf("  Wycheproof ECDH: %d valid, %d invalid PASSED.\n", n_valid, n_invalid);
 }
 
+static int hd_all_zero(const unsigned char *p, size_t n) {
+    size_t i;
+    for (i = 0; i < n; i++) {
+        if (p[i] != 0) return 0;
+    }
+    return 1;
+}
+
+/* Scalar test cases around 2^368: 0 => 2^368-1, 1 => 2^368, 2 => 2^368+1. */
+static void hd_set_boundary_scalar(unsigned char scalar66[66], int which) {
+    memset(scalar66, 0, 66);
+    if (which == 0) {
+        memset(scalar66 + 20, 0xff, 46);
+    } else {
+        scalar66[19] = 1;
+        if (which == 2) scalar66[65] = 1;
+    }
+}
+
+/* HD boundary tests: seed length, depth 255, 2^368 scalar boundary, depth-0 metadata. */
+static void test_hd_boundaries(const secp521r1_context *ctx) {
+    unsigned char seed[65], master_bytes[146], master_pub_bytes[146], bytes[146], buf[246];
+    unsigned char scalar_ref[66], scalar_tmp[66];
+    secp521r1_hd_xpriv m, x, x254, x255, xchild;
+    secp521r1_hd_xpub mp, px, p254, p255, p255b, pchild;
+    size_t bad_lens[3], ok_lens[2], i;
+    int which;
+    static const size_t meta_offsets[4] = { 8, 11, 12, 15 };
+
+    memset(seed, 0xa5, sizeof(seed));
+    bad_lens[0] = 0; bad_lens[1] = 31; bad_lens[2] = 65;
+    ok_lens[0] = 32; ok_lens[1] = 64;
+
+    /* Seed length limits. */
+    for (i = 0; i < 3; i++) {
+        memset(&x, 0xff, sizeof(x));
+        CHECK(secp521r1_hd_master(ctx, &x, seed, bad_lens[i]) == 0);
+        CHECK(hd_all_zero(x.data, 146));
+    }
+    for (i = 0; i < 2; i++) {
+        CHECK(secp521r1_hd_master(ctx, &x, seed, ok_lens[i]) == 1);
+        CHECK(x.data[7] == 0);
+    }
+
+    CHECK(secp521r1_hd_master(ctx, &m, seed, 64) == 1);
+    CHECK(secp521r1_hd_xpriv_serialize(ctx, master_bytes, &m) == 1);
+    CHECK(secp521r1_hd_xpub_from_xpriv(ctx, &mp, &m) == 1);
+    CHECK(secp521r1_hd_xpub_serialize(ctx, master_pub_bytes, &mp) == 1);
+
+    /* Depth 255 overflow guard. A depth-254 parent still derives. */
+    memcpy(bytes, master_bytes, 146);
+    bytes[7] = 254;
+    CHECK(secp521r1_hd_xpriv_parse(ctx, &x254, bytes) == 1);
+    CHECK(secp521r1_hd_xpub_from_xpriv(ctx, &p254, &x254) == 1);
+    CHECK(secp521r1_hd_derive_priv(ctx, &x255, &x254, 1U) == 1);
+    CHECK(x255.data[7] == 255);
+    CHECK(secp521r1_hd_derive_pub(ctx, &p255, &p254, 1U) == 1);
+    CHECK(p255.data[7] == 255);
+    CHECK(secp521r1_hd_xpub_from_xpriv(ctx, &p255b, &x255) == 1);
+    CHECK(memcmp(p255.data, p255b.data, 146) == 0);
+    memset(&xchild, 0xff, sizeof(xchild));
+    CHECK(secp521r1_hd_derive_priv(ctx, &xchild, &x255, 1U) == 0);
+    CHECK(hd_all_zero(xchild.data, 146));
+    memset(&pchild, 0xff, sizeof(pchild));
+    CHECK(secp521r1_hd_derive_pub(ctx, &pchild, &p255, 1U) == 0);
+    CHECK(hd_all_zero(pchild.data, 146));
+
+    /* Scalars around 2^368 are all valid (below the group order) and must round-trip. */
+    for (which = 0; which < 3; which++) {
+        memcpy(bytes, master_bytes, 146);
+        hd_set_boundary_scalar(scalar_ref, which);
+        memcpy(bytes + 80, scalar_ref, 66);
+        CHECK(secp521r1_hd_xpriv_parse(ctx, &x, bytes) == 1);
+        CHECK(memcmp(x.data + 80, scalar_ref, 66) == 0);
+    }
+
+    /* Overlapping layout: input at offset 0, output at offset 100 of a 246-byte buffer.
+     * The parser clears its output before reading the input, so input bytes 100..145
+     * read back as zero. This records that current behavior. */
+    hd_set_boundary_scalar(scalar_ref, 1);
+    for (which = 0; which < 3; which++) {
+        secp521r1_hd_xpriv *shifted = (secp521r1_hd_xpriv *)(buf + 100);
+        memset(buf, 0, sizeof(buf));
+        memcpy(buf, master_bytes, 146);
+        hd_set_boundary_scalar(scalar_tmp, which);
+        memcpy(buf + 80, scalar_tmp, 66);
+        if (which == 0) {
+            /* 2^368-1 loses its low 46 bytes and becomes zero: rejected. */
+            CHECK(secp521r1_hd_xpriv_parse(ctx, shifted, buf) == 0);
+            CHECK(hd_all_zero(buf + 100, 146));
+        } else {
+            /* 2^368 and 2^368+1 both end up as the scalar 2^368. */
+            CHECK(secp521r1_hd_xpriv_parse(ctx, shifted, buf) == 1);
+            CHECK(memcmp(buf + 100 + 80, scalar_ref, 66) == 0);
+        }
+    }
+
+    /* Depth 0 requires zero fingerprint and child index. */
+    for (i = 0; i < 4; i++) {
+        memcpy(bytes, master_bytes, 146);
+        bytes[meta_offsets[i]] = 1;
+        memset(&x, 0xff, sizeof(x));
+        CHECK(secp521r1_hd_xpriv_parse(ctx, &x, bytes) == 0);
+        CHECK(hd_all_zero(x.data, 146));
+
+        memcpy(bytes, master_pub_bytes, 146);
+        bytes[meta_offsets[i]] = 1;
+        memset(&px, 0xff, sizeof(px));
+        CHECK(secp521r1_hd_xpub_parse(ctx, &px, bytes) == 0);
+        CHECK(hd_all_zero(px.data, 146));
+    }
+
+    /* Depth >= 1 accepts zero metadata; neutering and derivation stay consistent. */
+    {
+        secp521r1_hd_xpriv x1, c1;
+        secp521r1_hd_xpub px1, px1_n, cp_from_pub, cp_from_priv;
+
+        memcpy(bytes, master_bytes, 146);
+        bytes[7] = 1;
+        CHECK(secp521r1_hd_xpriv_parse(ctx, &x1, bytes) == 1);
+        CHECK(hd_all_zero(x1.data + 8, 8));
+        CHECK(secp521r1_hd_xpub_from_xpriv(ctx, &px1_n, &x1) == 1);
+
+        memcpy(bytes, master_pub_bytes, 146);
+        bytes[7] = 1;
+        CHECK(secp521r1_hd_xpub_parse(ctx, &px1, bytes) == 1);
+        CHECK(hd_all_zero(px1.data + 8, 8));
+        CHECK(memcmp(px1.data, px1_n.data, 146) == 0);
+
+        CHECK(secp521r1_hd_derive_priv(ctx, &c1, &x1, 5U) == 1);
+        CHECK(secp521r1_hd_xpub_from_xpriv(ctx, &cp_from_priv, &c1) == 1);
+        CHECK(secp521r1_hd_derive_pub(ctx, &cp_from_pub, &px1, 5U) == 1);
+        CHECK(memcmp(cp_from_priv.data, cp_from_pub.data, 146) == 0);
+    }
+    printf("  HD boundaries (seed length, depth 255, 2^368 scalar, depth-0 metadata) PASSED.\n");
+}
+
 /* 3. Roasbeef libp521/v4 packed66 vectors (HD + Schnorr + Adaptor + MuSig2 x 4). */
 static void test_roasbeef_vectors(const secp521r1_context *ctx) {
     unsigned char seed[64], sk3[66], sk5[66], out146[146], id32[32], pk66[66];
@@ -219,6 +356,8 @@ static void test_roasbeef_vectors(const secp521r1_context *ctx) {
         /* Hardened public derivation MUST fail */
         CHECK(secp521r1_hd_derive_pub(ctx, &np_from_pub, &hp, (unsigned int)SECP521R1_HD_HARDENED_BIT) == 0);
     }
+
+    test_hd_boundaries(ctx);
 
     /* 3b. Schnorr (shake256.txt) & Adaptor (adaptor.txt) */
     set_small_be66(sk3, 3);
