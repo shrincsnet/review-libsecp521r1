@@ -180,6 +180,10 @@ SECP521R1_API SECP521R1_WARN_UNUSED_RESULT int secp521r1_silentpayments_recipien
 /** Type of callback function for label lookups.
  *
  *  Returns: pointer to the 66-byte label tweak if matched, or NULL otherwise.
+ *           The returned pointer must not point into the label66 buffer (that
+ *           buffer is cleared as soon as the callback returns), and it must
+ *           remain valid, with its contents unchanged, until
+ *           secp521r1_silentpayments_recipient_scan_outputs returns.
  *  In:      label66: pointer to the 66-byte packed serialized label.
  *     label_context: pointer to the recipient's label cache.
  */
