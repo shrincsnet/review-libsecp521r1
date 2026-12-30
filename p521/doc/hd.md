@@ -18,6 +18,7 @@ scheme over NIST P-521 (validated bit-for-bit against vendored `hd.txt` vectors)
 - **Key identifier (`hd/id`):**
   - `id32 = D(32, "hd/id", [packed66(pk)])`.
   - Parent fingerprint = first 4 bytes of `id32`.
+  - The identifier depends only on the point, so importing the same key as packed66 or as 67-byte compressed SEC1 gives the same `id32`. The tests check this for the generator rows k=1 (packed byte 0 = `0x00`) and k=n-1 (packed byte 0 = `0x80`), where the y-parity bit and the top x bit differ from the vectors in `hd.txt`.
 - **Extended key binary encoding (146 bytes):**
   - `[magic: 4 ("P521")][version: 1 (0x04)][codec: 1 (0x01 packed66)][kind: 1 (0x00 priv / 0x01 pub)][depth: 1]`
   - `[parent_fp: 4][child_index: 4 BE][chaincode: 64][key: 66 (sk66 or packed66(pk))]`
