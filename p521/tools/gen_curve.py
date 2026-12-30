@@ -27,6 +27,13 @@ L32 = dict(N=21, R=25, TOP=21, FOLD=16)
 MAX_MAG = 32
 MUL_MAG = 8
 
+# Scalar width and wNAF buffer lengths emitted into the curve header.
+# check_bounds() verifies the relations the recoder depends on.
+SC_BITS = 521
+SC_SPLIT_G = 261
+WNAF_LEN = 522
+WNAF_HALF_LEN = 265
+
 
 def words(v, count, bits=64):
     assert 0 <= v < (1 << (bits * count)), (v, count, bits)
@@ -40,6 +47,10 @@ def c_arr(ws, fmt="0x%016xULL"):
 def check_bounds():
     p = ref.P
     assert p == (1 << 521) - 1
+    # The full-width wNAF needs one digit beyond the scalar bit width.
+    assert WNAF_LEN == SC_BITS + 1, (WNAF_LEN, SC_BITS)
+    # Each half of the generator split must fit its wNAF half buffer.
+    assert WNAF_HALF_LEN >= SC_SPLIT_G + 1, (WNAF_HALF_LEN, SC_SPLIT_G)
     assert 8 * L64["R"] + L64["TOP"] == 521
     assert (1 << (L64["N"] * L64["R"])) % p == L64["FOLD"]
     assert 20 * L32["R"] + L32["TOP"] == 521
@@ -194,7 +205,7 @@ def emit_secp521r1_h():
         "#define P521_MODINV64_MAX_ITERS 28",
         "#endif",
         "",
-        "#define P521_SC_BITS 521",
+        f"#define P521_SC_BITS {SC_BITS}",
         "#define P521_SC_BYTES 66",
         "#define P521_SC_WORDS 9",
         "#define P521_SC_N " + c_arr(words(n, 9, 64)),
@@ -202,9 +213,9 @@ def emit_secp521r1_h():
         "#define P521_SC_NC " + c_arr(words(nc, 5, 64)) + " /* 2^521 - n */",
         "#define P521_SC_HALF_N " + c_arr(words(half_n, 9, 64)) + " /* (n - 1) / 2 */",
         "/* 2D Antipa Half-GCD split for generator scalar: w = w0 + w1 * 2^261. */",
-        "#define P521_SC_SPLIT_G 261",
-        "#define P521_WNAF_LEN 522",
-        "#define P521_WNAF_HALF_LEN 265",
+        f"#define P521_SC_SPLIT_G {SC_SPLIT_G}",
+        f"#define P521_WNAF_LEN {WNAF_LEN}",
+        f"#define P521_WNAF_HALF_LEN {WNAF_HALF_LEN}",
         "",
         "#endif /* P521_CURVE_SECP521R1_H */",
         "",
