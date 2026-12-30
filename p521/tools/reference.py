@@ -184,6 +184,22 @@ def hash_to_scalar(tag: str, parts: Sequence[bytes]) -> int:
     return int_from_be(derive(SIZE, tag, parts)) % N
 
 
+# ---- ecmult_gen blinding transcript (raw, unframed) -------------------------
+
+def gen_blind_derive(keydata: bytes, seed32: bytes) -> Tuple[bytes, int, int]:
+    """Model of the blinding derivation in the C ecmult_gen_blind.
+
+    out = SHAKE256("p521/gen_blind/1" || keydata(66) || seed32(32)) squeezed to 132 bytes.
+    The first 66 bytes reduce mod p to the projective blind (0 maps to 1); the last 66
+    bytes reduce mod n to the scalar blind (0 maps to 1).
+    """
+    assert len(keydata) == SIZE and len(seed32) == 32
+    out = hashlib.shake_256(b"p521/gen_blind/1" + keydata + seed32).digest(2 * SIZE)
+    proj_blind = int_from_be(out[:SIZE]) % P or 1
+    scalar_blind = int_from_be(out[SIZE:]) % N or 1
+    return out, proj_blind, scalar_blind
+
+
 # ---- Schnorr & Adaptor (Roasbeef libp521/v4) -------------------------------
 
 def schnorr_mask_secret(d: int, aux32: bytes) -> bytes:
@@ -387,6 +403,14 @@ def check_all() -> None:
     # Also check exceptional SSWU inputs u = +/-1/2 mod p (where Z * u^2 = -1, tv2 = 0).
     inv2 = (P + 1) // 2
     assert is_on_curve(swu_map(inv2)) and is_on_curve(swu_map(P - inv2))
+
+    # Blinding transcript sanity: 132-byte output, nonzero in-range blinds, seed sensitivity.
+    gb_out1, gb_proj1, gb_sc1 = gen_blind_derive(b"\x00" * SIZE, b"\x00" * 31 + b"\x01")
+    gb_out2, gb_proj2, gb_sc2 = gen_blind_derive(b"\x00" * SIZE, b"\x00" * 31 + b"\x02")
+    assert len(gb_out1) == 2 * SIZE and gb_out1 != gb_out2
+    assert 1 <= gb_proj1 < P and 1 <= gb_sc1 < N
+    assert 1 <= gb_proj2 < P and 1 <= gb_sc2 < N
+    assert (gb_proj1, gb_sc1) != (gb_proj2, gb_sc2)
 
     # 2. Cross-check Roasbeef libp521/v4 packed66 vectors if present
     vec_dir = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "vectors", "roasbeef_packed66")
