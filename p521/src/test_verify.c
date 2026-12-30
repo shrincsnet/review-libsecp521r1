@@ -442,6 +442,34 @@ static void test_roasbeef_vectors(const secp521r1_context *ctx) {
             CHECK(memcmp(pn1_ser, pn2_ser, 132) != 0);
             CHECK(secp521r1_musig_nonce_gen_counter(ctx, &snB, &pnB, 0ULL, &kpB, msg32, 32, &cache, NULL) == 1);
 
+            /* Counter nonces must be a pure function of their inputs. */
+            {
+                secp521r1_musig_secnonce sn_r;
+                secp521r1_musig_pubnonce pn_r;
+                unsigned char pn_a[132], pn_b[132], other_extra[32];
+
+                CHECK(secp521r1_musig_pubnonce_serialize(ctx, pn_b, &pnA) == 1);
+
+                /* Same counter and same inputs: identical bytes (counters 0 and 1). */
+                CHECK(secp521r1_musig_nonce_gen_counter(ctx, &sn_r, &pn_r, 0ULL, &kpA, msg32, 32, &cache, extra32) == 1);
+                CHECK(secp521r1_musig_pubnonce_serialize(ctx, pn_a, &pn_r) == 1);
+                CHECK(memcmp(pn_a, pn_b, 132) == 0);
+                CHECK(secp521r1_musig_nonce_gen_counter(ctx, &sn_r, &pn_r, 1ULL, &kpA, msg32, 32, &cache, extra32) == 1);
+                CHECK(secp521r1_musig_pubnonce_serialize(ctx, pn_a, &pn_r) == 1);
+                CHECK(memcmp(pn_a, pn2_ser, 132) == 0);
+
+                /* Different extra input changes the nonce. */
+                memset(other_extra, 0x43, sizeof(other_extra));
+                CHECK(secp521r1_musig_nonce_gen_counter(ctx, &sn_r, &pn_r, 0ULL, &kpA, msg32, 32, &cache, other_extra) == 1);
+                CHECK(secp521r1_musig_pubnonce_serialize(ctx, pn_a, &pn_r) == 1);
+                CHECK(memcmp(pn_a, pn_b, 132) != 0);
+
+                /* Absent extra input also changes the nonce. */
+                CHECK(secp521r1_musig_nonce_gen_counter(ctx, &sn_r, &pn_r, 0ULL, &kpA, msg32, 32, &cache, NULL) == 1);
+                CHECK(secp521r1_musig_pubnonce_serialize(ctx, pn_a, &pn_r) == 1);
+                CHECK(memcmp(pn_a, pn_b, 132) != 0);
+            }
+
             pns[0] = &pnA; pns[1] = &pnB;
             CHECK(secp521r1_musig_nonce_agg(ctx, &aggn, pns, 2) == 1);
             CHECK(secp521r1_musig_nonce_process(ctx, &sess, &aggn, msg32, 32, &cache, &adap_pk) == 1);
