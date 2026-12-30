@@ -159,6 +159,202 @@ static void test_wycheproof_ecdh(const secp521r1_context *ctx) {
     printf("  Wycheproof ECDH: %d valid, %d invalid PASSED.\n", n_valid, n_invalid);
 }
 
+static int bytes_all_zero(const void *p, size_t n) {
+    const unsigned char *b = (const unsigned char *)p;
+    size_t i;
+    for (i = 0; i < n; i++) {
+        if (b[i] != 0) return 0;
+    }
+    return 1;
+}
+
+/* HD negative inputs: every failing call must return 0 and zero its output. */
+static void test_hd_negative_inputs(const secp521r1_context *ctx) {
+    unsigned char seed[32], out146[146], sk66[66];
+    secp521r1_hd_xpriv good_priv, bad_priv;
+    secp521r1_hd_xpub good_pub, bad_pub;
+    secp521r1_pubkey pk;
+    secp521r1_context *tmp_ctx;
+    int illegal = 0;
+    unsigned int xv;
+    int found_off_curve = 0;
+    const secp521r1_hd_xpriv *volatile null_xpriv = NULL;
+    const secp521r1_hd_xpub *volatile null_xpub = NULL;
+    unsigned char *volatile null_out = NULL;
+    secp521r1_pubkey *volatile null_pk = NULL;
+    size_t i;
+
+    for (i = 0; i < sizeof(seed); i++) seed[i] = (unsigned char)(i + 1);
+    CHECK(secp521r1_hd_master(ctx, &good_priv, seed, sizeof(seed)) == 1);
+    CHECK(secp521r1_hd_xpub_from_xpriv(ctx, &good_pub, &good_priv) == 1);
+
+    /* ---- secp521r1_hd_xpub_pubkey ---- */
+    memset(&bad_pub, 0, sizeof(bad_pub));
+    memset(&pk, 0xA5, sizeof(pk));
+    CHECK(secp521r1_hd_xpub_pubkey(ctx, &pk, &bad_pub) == 0);
+    CHECK(bytes_all_zero(&pk, sizeof(pk)));
+
+    /* x = 2^521 - 1 (not a valid field element) */
+    bad_pub = good_pub;
+    bad_pub.data[80] = 0x01;
+    memset(bad_pub.data + 81, 0xff, 65);
+    memset(&pk, 0xA5, sizeof(pk));
+    CHECK(secp521r1_hd_xpub_pubkey(ctx, &pk, &bad_pub) == 0);
+    CHECK(bytes_all_zero(&pk, sizeof(pk)));
+    memset(out146, 0xA5, sizeof(out146));
+    CHECK(secp521r1_hd_xpub_serialize(ctx, out146, &bad_pub) == 0);
+    CHECK(bytes_all_zero(out146, sizeof(out146)));
+
+    /* nonzero reserved bits in the packed key */
+    bad_pub = good_pub;
+    bad_pub.data[80] |= 0x02;
+    memset(&pk, 0xA5, sizeof(pk));
+    CHECK(secp521r1_hd_xpub_pubkey(ctx, &pk, &bad_pub) == 0);
+    CHECK(bytes_all_zero(&pk, sizeof(pk)));
+    memset(out146, 0xA5, sizeof(out146));
+    CHECK(secp521r1_hd_xpub_serialize(ctx, out146, &bad_pub) == 0);
+    CHECK(bytes_all_zero(out146, sizeof(out146)));
+
+    /* wrong prefix */
+    bad_pub = good_pub;
+    bad_pub.data[0] ^= 1;
+    memset(&pk, 0xA5, sizeof(pk));
+    CHECK(secp521r1_hd_xpub_pubkey(ctx, &pk, &bad_pub) == 0);
+    CHECK(bytes_all_zero(&pk, sizeof(pk)));
+
+    /* non-curve x: scan small x values, at least one must be off the curve */
+    for (xv = 1; xv <= 32; xv++) {
+        bad_pub = good_pub;
+        memset(bad_pub.data + 80, 0, 66);
+        bad_pub.data[145] = (unsigned char)xv;
+        memset(&pk, 0xA5, sizeof(pk));
+        if (secp521r1_hd_xpub_pubkey(ctx, &pk, &bad_pub) == 0) {
+            found_off_curve++;
+            CHECK(bytes_all_zero(&pk, sizeof(pk)));
+            memset(out146, 0xA5, sizeof(out146));
+            CHECK(secp521r1_hd_xpub_serialize(ctx, out146, &bad_pub) == 0);
+            CHECK(bytes_all_zero(out146, sizeof(out146)));
+        }
+    }
+    CHECK(found_off_curve > 0);
+
+    /* ---- secp521r1_hd_xpub_serialize ---- */
+    memset(&bad_pub, 0, sizeof(bad_pub));
+    memset(out146, 0xA5, sizeof(out146));
+    CHECK(secp521r1_hd_xpub_serialize(ctx, out146, &bad_pub) == 0);
+    CHECK(bytes_all_zero(out146, sizeof(out146)));
+
+    /* xpriv-versioned struct */
+    bad_pub = good_pub;
+    bad_pub.data[6] = 0x00;
+    memset(out146, 0xA5, sizeof(out146));
+    CHECK(secp521r1_hd_xpub_serialize(ctx, out146, &bad_pub) == 0);
+    CHECK(bytes_all_zero(out146, sizeof(out146)));
+    memset(&pk, 0xA5, sizeof(pk));
+    CHECK(secp521r1_hd_xpub_pubkey(ctx, &pk, &bad_pub) == 0);
+    CHECK(bytes_all_zero(&pk, sizeof(pk)));
+
+    /* master (depth 0) with a nonzero parent fingerprint */
+    bad_pub = good_pub;
+    bad_pub.data[8] = 1;
+    memset(out146, 0xA5, sizeof(out146));
+    CHECK(secp521r1_hd_xpub_serialize(ctx, out146, &bad_pub) == 0);
+    CHECK(bytes_all_zero(out146, sizeof(out146)));
+
+    /* ---- secp521r1_hd_xpriv_serialize ---- */
+    memset(&bad_priv, 0, sizeof(bad_priv));
+    memset(out146, 0xA5, sizeof(out146));
+    CHECK(secp521r1_hd_xpriv_serialize(ctx, out146, &bad_priv) == 0);
+    CHECK(bytes_all_zero(out146, sizeof(out146)));
+
+    bad_priv = good_priv;
+    bad_priv.data[0] ^= 1;
+    memset(out146, 0xA5, sizeof(out146));
+    CHECK(secp521r1_hd_xpriv_serialize(ctx, out146, &bad_priv) == 0);
+    CHECK(bytes_all_zero(out146, sizeof(out146)));
+    memset(sk66, 0xA5, sizeof(sk66));
+    CHECK(secp521r1_hd_xpriv_seckey(ctx, sk66, &bad_priv) == 0);
+    CHECK(bytes_all_zero(sk66, sizeof(sk66)));
+
+    /* xpub-versioned struct passed as xpriv */
+    bad_priv = good_priv;
+    bad_priv.data[6] = 0x01;
+    memset(out146, 0xA5, sizeof(out146));
+    CHECK(secp521r1_hd_xpriv_serialize(ctx, out146, &bad_priv) == 0);
+    CHECK(bytes_all_zero(out146, sizeof(out146)));
+
+    /* out-of-range scalars: d = 0, d = n, d = 2^521 - 1, high bits set */
+    {
+        unsigned char n_bytes[66];
+        hex_to_bytes(n_bytes,
+            "01ff"
+            "ffffffffffffffffffffffffffffffffffffffffffffffffffffffff"
+            "fffffffa"
+            "51868783bf2f966b7fcc0148f709a5d03bb5c9b8899c47aebb6fb71e91386409",
+            66);
+
+        bad_priv = good_priv;
+        memset(bad_priv.data + 80, 0, 66);
+        memset(out146, 0xA5, sizeof(out146));
+        CHECK(secp521r1_hd_xpriv_serialize(ctx, out146, &bad_priv) == 0);
+        CHECK(bytes_all_zero(out146, sizeof(out146)));
+        memset(sk66, 0xA5, sizeof(sk66));
+        CHECK(secp521r1_hd_xpriv_seckey(ctx, sk66, &bad_priv) == 0);
+        CHECK(bytes_all_zero(sk66, sizeof(sk66)));
+
+        bad_priv = good_priv;
+        memcpy(bad_priv.data + 80, n_bytes, 66);
+        memset(out146, 0xA5, sizeof(out146));
+        CHECK(secp521r1_hd_xpriv_serialize(ctx, out146, &bad_priv) == 0);
+        CHECK(bytes_all_zero(out146, sizeof(out146)));
+        memset(sk66, 0xA5, sizeof(sk66));
+        CHECK(secp521r1_hd_xpriv_seckey(ctx, sk66, &bad_priv) == 0);
+        CHECK(bytes_all_zero(sk66, sizeof(sk66)));
+    }
+
+    bad_priv = good_priv;
+    bad_priv.data[80] = 0x01;
+    memset(bad_priv.data + 81, 0xff, 65);
+    memset(out146, 0xA5, sizeof(out146));
+    CHECK(secp521r1_hd_xpriv_serialize(ctx, out146, &bad_priv) == 0);
+    CHECK(bytes_all_zero(out146, sizeof(out146)));
+    memset(sk66, 0xA5, sizeof(sk66));
+    CHECK(secp521r1_hd_xpriv_seckey(ctx, sk66, &bad_priv) == 0);
+    CHECK(bytes_all_zero(sk66, sizeof(sk66)));
+
+    /* ---- secp521r1_hd_xpriv_seckey ---- */
+    bad_priv = good_priv;
+    bad_priv.data[80] = 0x02;
+    memset(sk66, 0xA5, sizeof(sk66));
+    CHECK(secp521r1_hd_xpriv_seckey(ctx, sk66, &bad_priv) == 0);
+    CHECK(bytes_all_zero(sk66, sizeof(sk66)));
+
+    memset(&bad_priv, 0, sizeof(bad_priv));
+    memset(sk66, 0xA5, sizeof(sk66));
+    CHECK(secp521r1_hd_xpriv_seckey(ctx, sk66, &bad_priv) == 0);
+    CHECK(bytes_all_zero(sk66, sizeof(sk66)));
+
+    /* ---- NULL arguments (use a context with a counting illegal callback) ---- */
+    tmp_ctx = secp521r1_context_clone(ctx);
+    CHECK(tmp_ctx != NULL);
+    secp521r1_context_set_illegal_callback(tmp_ctx, counting_illegal_cb, &illegal);
+
+    memset(&pk, 0xA5, sizeof(pk));
+    CHECK(secp521r1_hd_xpub_pubkey(tmp_ctx, &pk, null_xpub) == 0);
+    CHECK(bytes_all_zero(&pk, sizeof(pk)));
+    CHECK(secp521r1_hd_xpub_pubkey(tmp_ctx, null_pk, &good_pub) == 0);
+
+    memset(sk66, 0xA5, sizeof(sk66));
+    CHECK(secp521r1_hd_xpriv_seckey(tmp_ctx, sk66, null_xpriv) == 0);
+    CHECK(bytes_all_zero(sk66, sizeof(sk66)));
+    CHECK(secp521r1_hd_xpriv_seckey(tmp_ctx, null_out, &good_priv) == 0);
+
+    CHECK(secp521r1_hd_xpriv_serialize(tmp_ctx, out146, null_xpriv) == 0);
+    CHECK(secp521r1_hd_xpub_serialize(tmp_ctx, out146, null_xpub) == 0);
+    CHECK(illegal == 6);
+    secp521r1_context_destroy(tmp_ctx);
+}
+
 /* 3. Roasbeef libp521/v4 packed66 vectors (HD + Schnorr + Adaptor + MuSig2 x 4). */
 static void test_roasbeef_vectors(const secp521r1_context *ctx) {
     unsigned char seed[64], sk3[66], sk5[66], out146[146], id32[32], pk66[66];
@@ -458,6 +654,7 @@ static void test_roasbeef_vectors(const secp521r1_context *ctx) {
             CHECK(memcmp(extracted, adap_sk, 66) == 0);
         }
     }
+    test_hd_negative_inputs(ctx);
     printf("  Roasbeef libp521/v4 packed66 (all 57 vectors: HD, Schnorr, Adaptor, MuSig2 x4) PASSED.\n");
 }
 
