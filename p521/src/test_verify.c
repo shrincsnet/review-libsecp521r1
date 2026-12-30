@@ -159,6 +159,75 @@ static void test_wycheproof_ecdh(const secp521r1_context *ctx) {
     printf("  Wycheproof ECDH: %d valid, %d invalid PASSED.\n", n_valid, n_invalid);
 }
 
+/* Negative checks for a valid completed adaptor signature: (R, n-s) and a flipped
+ * R parity byte must both be rejected. */
+static void check_adaptor_sig_negatives(const secp521r1_context *ctx, const unsigned char *sig132, const secp521r1_pubkey *pk) {
+    static const char n_hex[] =
+        "01ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff"
+        "fa51868783bf2f966b7fcc0148f709a5d03bb5c9b8899c47aebb6fb71e91386409";
+    unsigned char n66[66], bad[132];
+    int borrow = 0;
+    int i;
+
+    hex_to_bytes(n66, n_hex, 66);
+
+    /* (R, n - s) */
+    memcpy(bad, sig132, 132);
+    for (i = 65; i >= 0; i--) {
+        int d = (int)n66[i] - (int)sig132[66 + i] - borrow;
+        borrow = d < 0;
+        bad[66 + i] = (unsigned char)(d & 0xff);
+    }
+    CHECK(borrow == 0);
+    CHECK(secp521r1_schnorrsig_verify(ctx, bad, (const unsigned char *)"libp521", 7, pk) == 0);
+
+    /* Flip the y-parity bit of R. */
+    memcpy(bad, sig132, 132);
+    bad[0] ^= 0x80;
+    CHECK(secp521r1_schnorrsig_verify(ctx, bad, (const unsigned char *)"libp521", 7, pk) == 0);
+
+    /* The untouched signature still verifies. */
+    CHECK(secp521r1_schnorrsig_verify(ctx, sig132, (const unsigned char *)"libp521", 7, pk) == 1);
+}
+
+/* adapt must reject adaptor secrets >= n and must clear all 132 output bytes on failure,
+ * including the nonce half that was copied from a pre-signature with non-zero bytes. */
+static void check_adapt_failure_clearing(const secp521r1_context *ctx, const unsigned char *presig132, const unsigned char *good_secret66) {
+    static const char n_hex[] =
+        "01ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff"
+        "fa51868783bf2f966b7fcc0148f709a5d03bb5c9b8899c47aebb6fb71e91386409";
+    unsigned char n66[66], ff66[66], pre[132], out[132], zero132[132];
+
+    hex_to_bytes(n66, n_hex, 66);
+    memset(ff66, 0xff, sizeof(ff66));
+    memset(zero132, 0, sizeof(zero132));
+
+    /* Non-zero nonce half, valid scalar half. */
+    memcpy(pre, presig132, 132);
+    memset(pre, 0x5a, 66);
+
+    /* Sanity: the good secret still succeeds on this presig. */
+    memset(out, 0x77, sizeof(out));
+    CHECK(secp521r1_adaptor_adapt(ctx, out, pre, good_secret66) == 1);
+    CHECK(memcmp(out, pre, 66) == 0);
+
+    /* t == n */
+    memset(out, 0x77, sizeof(out));
+    CHECK(secp521r1_adaptor_adapt(ctx, out, pre, n66) == 0);
+    CHECK(memcmp(out, zero132, 132) == 0);
+
+    /* t == 2^528 - 1 */
+    memset(out, 0x77, sizeof(out));
+    CHECK(secp521r1_adaptor_adapt(ctx, out, pre, ff66) == 0);
+    CHECK(memcmp(out, zero132, 132) == 0);
+
+    /* Overflowing presig scalar with a valid secret. */
+    memset(pre + 66, 0xff, 66);
+    memset(out, 0x77, sizeof(out));
+    CHECK(secp521r1_adaptor_adapt(ctx, out, pre, good_secret66) == 0);
+    CHECK(memcmp(out, zero132, 132) == 0);
+}
+
 /* 3. Roasbeef libp521/v4 packed66 vectors (HD + Schnorr + Adaptor + MuSig2 x 4). */
 static void test_roasbeef_vectors(const secp521r1_context *ctx) {
     unsigned char seed[64], sk3[66], sk5[66], out146[146], id32[32], pk66[66];
@@ -256,6 +325,8 @@ static void test_roasbeef_vectors(const secp521r1_context *ctx) {
         CHECK(secp521r1_schnorrsig_verify(ctx, sig132, (const unsigned char *)"libp521", 7, &pk3) == 1);
         CHECK(secp521r1_adaptor_extract(ctx, extracted, sig132, presig132, &tp_even) == 1);
         CHECK(memcmp(extracted, p521_rv_adaptor_even_secret, 66) == 0);
+        check_adaptor_sig_negatives(ctx, sig132, &pk3);
+        check_adapt_failure_clearing(ctx, presig132, sk5);
 
         /* Adaptor odd (secret = 7) */
         set_small_be66(sk7, 7);
@@ -271,6 +342,8 @@ static void test_roasbeef_vectors(const secp521r1_context *ctx) {
         CHECK(secp521r1_schnorrsig_verify(ctx, sig132, (const unsigned char *)"libp521", 7, &pk3) == 1);
         CHECK(secp521r1_adaptor_extract(ctx, extracted, sig132, presig132, &tp_odd) == 1);
         CHECK(memcmp(extracted, p521_rv_adaptor_odd_secret, 66) == 0);
+        check_adaptor_sig_negatives(ctx, sig132, &pk3);
+        check_adapt_failure_clearing(ctx, presig132, sk7);
     }
 
     /* 3c. MuSig2 all 4 Roasbeef transcripts (shake256, session, preprocess, tweaked) */
