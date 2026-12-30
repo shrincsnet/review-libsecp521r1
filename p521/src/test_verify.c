@@ -159,6 +159,46 @@ static void test_wycheproof_ecdh(const secp521r1_context *ctx) {
     printf("  Wycheproof ECDH: %d valid, %d invalid PASSED.\n", n_valid, n_invalid);
 }
 
+/* Signing outputs that overlap msg / adaptor_point must still yield valid signatures. */
+static void test_sign_output_aliasing(const secp521r1_context *ctx) {
+    unsigned char sk[66], tsk[66], aux[32], buf[132], msg[32], ref[132], ref_pre[132];
+    secp521r1_keypair kp;
+    secp521r1_pubkey pk, tp, tp_alias;
+
+    set_small_be66(sk, 0x31337U);
+    set_small_be66(tsk, 0x4242U);
+    memset(aux, 0, sizeof(aux));
+    memset(msg, 0x5a, sizeof(msg));
+    CHECK(secp521r1_keypair_create(ctx, &kp, sk) == 1);
+    CHECK(secp521r1_keypair_pub(ctx, &pk, &kp) == 1);
+    CHECK(secp521r1_ec_pubkey_create(ctx, &tp, tsk) == 1);
+
+    /* Schnorr: output buffer is also the message buffer. */
+    CHECK(secp521r1_schnorrsig_sign(ctx, ref, msg, sizeof(msg), &kp, aux) == 1);
+    memset(buf, 0, sizeof(buf));
+    memcpy(buf, msg, sizeof(msg));
+    CHECK(secp521r1_schnorrsig_sign(ctx, buf, buf, sizeof(msg), &kp, aux) == 1);
+    CHECK(memcmp(buf, ref, 132) == 0);
+    CHECK(secp521r1_schnorrsig_verify(ctx, buf, msg, sizeof(msg), &pk) == 1);
+
+    /* Adaptor presign: output buffer is also the message buffer. */
+    CHECK(secp521r1_adaptor_presign(ctx, ref_pre, msg, sizeof(msg), &kp, &tp, aux) == 1);
+    memset(buf, 0, sizeof(buf));
+    memcpy(buf, msg, sizeof(msg));
+    CHECK(secp521r1_adaptor_presign(ctx, buf, buf, sizeof(msg), &kp, &tp, aux) == 1);
+    CHECK(memcmp(buf, ref_pre, 132) == 0);
+    CHECK(secp521r1_adaptor_preverify(ctx, buf, msg, sizeof(msg), &pk, &tp) == 1);
+
+    /* Adaptor presign: output buffer is also the adaptor point. */
+    if (sizeof(tp_alias) >= 132) {
+        unsigned char *out;
+        tp_alias = tp;
+        out = (unsigned char *)&tp_alias;
+        CHECK(secp521r1_adaptor_presign(ctx, out, msg, sizeof(msg), &kp, &tp_alias, aux) == 1);
+        CHECK(memcmp(out, ref_pre, 132) == 0);
+    }
+}
+
 /* 3. Roasbeef libp521/v4 packed66 vectors (HD + Schnorr + Adaptor + MuSig2 x 4). */
 static void test_roasbeef_vectors(const secp521r1_context *ctx) {
     unsigned char seed[64], sk3[66], sk5[66], out146[146], id32[32], pk66[66];
@@ -458,6 +498,7 @@ static void test_roasbeef_vectors(const secp521r1_context *ctx) {
             CHECK(memcmp(extracted, adap_sk, 66) == 0);
         }
     }
+    test_sign_output_aliasing(ctx);
     printf("  Roasbeef libp521/v4 packed66 (all 57 vectors: HD, Schnorr, Adaptor, MuSig2 x4) PASSED.\n");
 }
 
