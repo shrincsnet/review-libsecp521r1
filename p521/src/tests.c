@@ -41,6 +41,12 @@ static void random_scalar_order_test(p521_scalar *num) {
     } while (overflow || p521_scalar_is_zero(num));
 }
 
+/* Normalize r and check that it equals want (both end up at magnitude 1). */
+static void check_fe_normalized_eq(p521_fe *r, const p521_fe *want) {
+    p521_fe_normalize(r);
+    CHECK(p521_fe_equal(r, want));
+}
+
 static void run_field_tests(void) {
     size_t i;
     int iter;
@@ -237,6 +243,182 @@ static void run_field_tests(void) {
         p521_fe_mul(&prod, &x, &ix_ct);
         CHECK(p521_fe_equal(&prod, &p521_fe_one));
     }
+
+    /* 5a. Squaring the non-canonical zero a = p = 2^521 - 1. */
+    {
+        unsigned char pb[66];
+        p521_fe pe, ps;
+        memset(pb, 0xff, 66);
+        pb[0] = 0x01;
+        p521_fe_set_bytes_mod(&pe, pb);
+        p521_fe_sqr(&ps, &pe);
+        CHECK(p521_fe_normalizes_to_zero(&ps) == 1);
+        CHECK(p521_fe_normalizes_to_zero_var(&ps) == 1);
+        p521_fe_normalize(&ps);
+        CHECK(p521_fe_is_zero(&ps) == 1);
+    }
+
+    /* 5b. P521_FE_STORAGE_CONST packing for edge patterns, round-tripped through the field element. */
+    {
+        p521_fe_storage st[6] = {
+            /* 0 */
+            P521_FE_STORAGE_CONST(0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0),
+            /* 1 */
+            P521_FE_STORAGE_CONST(0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1),
+            /* p - 1 = 2^521 - 2 */
+            P521_FE_STORAGE_CONST(0x1ffU,
+                0xffffffffU, 0xffffffffU, 0xffffffffU, 0xffffffffU,
+                0xffffffffU, 0xffffffffU, 0xffffffffU, 0xffffffffU,
+                0xffffffffU, 0xffffffffU, 0xffffffffU, 0xffffffffU,
+                0xffffffffU, 0xffffffffU, 0xffffffffU, 0xfffffffeU),
+            /* 2^520 */
+            P521_FE_STORAGE_CONST(0x100U, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0),
+            /* 0x155...55 (bits 0, 2, ..., 520) */
+            P521_FE_STORAGE_CONST(0x155U,
+                0x55555555U, 0x55555555U, 0x55555555U, 0x55555555U,
+                0x55555555U, 0x55555555U, 0x55555555U, 0x55555555U,
+                0x55555555U, 0x55555555U, 0x55555555U, 0x55555555U,
+                0x55555555U, 0x55555555U, 0x55555555U, 0x55555555U),
+            /* 0x0aa...aa (bits 1, 3, ..., 519) */
+            P521_FE_STORAGE_CONST(0x0aaU,
+                0xaaaaaaaaU, 0xaaaaaaaaU, 0xaaaaaaaaU, 0xaaaaaaaaU,
+                0xaaaaaaaaU, 0xaaaaaaaaU, 0xaaaaaaaaU, 0xaaaaaaaaU,
+                0xaaaaaaaaU, 0xaaaaaaaaU, 0xaaaaaaaaU, 0xaaaaaaaaU,
+                0xaaaaaaaaU, 0xaaaaaaaaU, 0xaaaaaaaaU, 0xaaaaaaaaU)
+        };
+        unsigned char want[6][66];
+        unsigned char got[66];
+        p521_fe_storage back;
+        p521_fe x;
+        memset(want, 0, sizeof(want));
+        want[1][65] = 0x01;
+        memset(want[2], 0xff, 66);
+        want[2][0] = 0x01;
+        want[2][65] = 0xfe;
+        want[3][0] = 0x01;
+        memset(want[4], 0x55, 66);
+        want[4][0] = 0x01;
+        memset(want[5], 0xaa, 66);
+        want[5][0] = 0x00;
+        for (i = 0; i < 6; i++) {
+            p521_fe_from_storage(&x, &st[i]);
+            p521_fe_get_bytes(got, &x);
+            CHECK(memcmp(got, want[i], 66) == 0);
+            p521_fe_to_storage(&back, &x);
+            CHECK(memcmp(&back, &st[i], sizeof(back)) == 0);
+        }
+    }
+
+    /* 5c. cmp_var: aliasing, equal copies, adjacent values and every 2^k - 1 vs 2^k boundary. */
+    {
+        unsigned char xb[66], yb[66];
+        p521_fe x, y;
+        int k, j;
+
+        memset(xb, 0xff, 66);
+        xb[0] = 0x01;
+        memcpy(yb, xb, 66);
+        xb[65] = 0xfd; /* p - 2 */
+        yb[65] = 0xfe; /* p - 1 */
+        CHECK(p521_fe_set_bytes_limit(&x, xb));
+        CHECK(p521_fe_set_bytes_limit(&y, yb));
+        CHECK(p521_fe_cmp_var(&x, &y) < 0);
+        CHECK(p521_fe_cmp_var(&y, &x) > 0);
+        CHECK(p521_fe_cmp_var(&y, &y) == 0);
+        x = y;
+        CHECK(p521_fe_cmp_var(&x, &y) == 0);
+
+        for (k = 0; k <= 520; k++) {
+            memset(xb, 0, 66);
+            memset(yb, 0, 66);
+            yb[65 - k / 8] |= (unsigned char)(1U << (k % 8));
+            for (j = 0; j < k; j++) {
+                xb[65 - j / 8] |= (unsigned char)(1U << (j % 8));
+            }
+            CHECK(p521_fe_set_bytes_limit(&x, xb));
+            CHECK(p521_fe_set_bytes_limit(&y, yb));
+            CHECK(p521_fe_cmp_var(&x, &y) < 0);
+            CHECK(p521_fe_cmp_var(&y, &x) > 0);
+            CHECK(p521_fe_cmp_var(&x, &x) == 0);
+        }
+    }
+
+    /* 5d. sub / sub2 at high magnitudes against maximal unnormalized subtrahends. */
+    {
+        p521_fe zero, one, bm, r, want;
+        p521_fe_set_int(&zero, 0);
+        p521_fe_set_int(&one, 1);
+
+        /* sub, m = 31, a = 0: b == -5 (mod p), so r == 5. */
+        p521_fe_get_bounds(&bm, 31);
+        bm.n[0] -= 5;
+        p521_fe_sub(&r, &zero, &bm, 31);
+        p521_fe_set_int(&want, 5);
+        check_fe_normalized_eq(&r, &want);
+
+        /* sub, m = 31, a = 0, b a pure multiple of p: r == 0. */
+        p521_fe_get_bounds(&bm, 31);
+        p521_fe_sub(&r, &zero, &bm, 31);
+        CHECK(p521_fe_normalizes_to_zero(&r) == 1);
+
+        /* sub, m = 30, a = 1: r == 1 + 5 == 6. */
+        p521_fe_get_bounds(&bm, 30);
+        bm.n[0] -= 5;
+        p521_fe_sub(&r, &one, &bm, 30);
+        p521_fe_set_int(&want, 6);
+        check_fe_normalized_eq(&r, &want);
+
+        /* sub2, m = 15, a = 0: r == 2 * 5 == 10. */
+        p521_fe_get_bounds(&bm, 15);
+        bm.n[0] -= 5;
+        p521_fe_sub2(&r, &zero, &bm, 15);
+        p521_fe_set_int(&want, 10);
+        check_fe_normalized_eq(&r, &want);
+
+        /* sub2, m = 15, a = 1: r == 1 + 10 == 11. */
+        p521_fe_sub2(&r, &one, &bm, 15);
+        p521_fe_set_int(&want, 11);
+        check_fe_normalized_eq(&r, &want);
+
+        /* sub2, m = 2, a = 0: r == 10. */
+        p521_fe_get_bounds(&bm, 2);
+        bm.n[0] -= 5;
+        p521_fe_sub2(&r, &zero, &bm, 2);
+        p521_fe_set_int(&want, 10);
+        check_fe_normalized_eq(&r, &want);
+    }
+
+    /* 5e. fe_equal with a magnitude-0 element and magnitude-30 elements. */
+    {
+        p521_fe z, b30, five, m5;
+        p521_fe_set_int(&z, 0);
+        p521_fe_get_bounds(&b30, 30); /* 60 * p == 0 (mod p) */
+        CHECK(p521_fe_equal(&z, &b30) == 1);
+        CHECK(p521_fe_equal(&z, &z) == 1);
+        CHECK(p521_fe_equal(&p521_fe_one, &b30) == 0);
+        CHECK(p521_fe_equal(&p521_fe_one, &z) == 0);
+
+        /* b30 shifted to -5 (mod p) equals normalized -5 and differs from +5. */
+        b30.n[0] -= 5;
+        p521_fe_set_int(&five, 5);
+        p521_fe_negate(&m5, &five, 1);
+        p521_fe_normalize(&m5);
+        CHECK(p521_fe_equal(&m5, &b30) == 1);
+        CHECK(p521_fe_equal(&five, &b30) == 0);
+    }
+
+    /* 5f. fe_clear wipes every byte of the element. */
+    {
+        p521_fe x;
+        const volatile unsigned char *vp;
+        memset(&x, 0xa5, sizeof(x));
+        p521_fe_clear(&x);
+        vp = (const volatile unsigned char *)&x;
+        for (i = 0; i < sizeof(x); i++) {
+            CHECK(vp[i] == 0);
+        }
+    }
+
     printf("  field tests passed.\n");
 }
 
