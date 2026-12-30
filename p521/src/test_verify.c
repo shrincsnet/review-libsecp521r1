@@ -239,6 +239,16 @@ static void test_roasbeef_vectors(const secp521r1_context *ctx) {
         CHECK(secp521r1_schnorrsig_sign(ctx, sig132, (const unsigned char *)"libp521", 7, &kp3, aux32) == 1);
         CHECK(memcmp(sig132, p521_rv_shake_signature, 132) == 0);
         CHECK(secp521r1_schnorrsig_verify(secp521r1_context_static, sig132, (const unsigned char *)"libp521", 7, &pk3) == 1);
+        /* (r, n - s) must be rejected even though s*G = R + e*P holds for the original s. */
+        {
+            unsigned char neg_sig[132], neg_s[66];
+            memcpy(neg_sig, sig132, 132);
+            memcpy(neg_s, sig132 + 66, 66);
+            CHECK(secp521r1_ec_seckey_negate(ctx, neg_s) == 1);
+            CHECK(memcmp(neg_s, sig132 + 66, 66) != 0);
+            memcpy(neg_sig + 66, neg_s, 66);
+            CHECK(secp521r1_schnorrsig_verify(ctx, neg_sig, (const unsigned char *)"libp521", 7, &pk3) == 0);
+        }
         sig132[131] ^= 1;
         CHECK(secp521r1_schnorrsig_verify(secp521r1_context_static, sig132, (const unsigned char *)"libp521", 7, &pk3) == 0);
 
