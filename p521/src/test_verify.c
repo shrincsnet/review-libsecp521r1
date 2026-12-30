@@ -159,6 +159,169 @@ static void test_wycheproof_ecdh(const secp521r1_context *ctx) {
     printf("  Wycheproof ECDH: %d valid, %d invalid PASSED.\n", n_valid, n_invalid);
 }
 
+static int all_zero_bytes(const unsigned char *p, size_t n) {
+    size_t i;
+    for (i = 0; i < n; i++) {
+        if (p[i] != 0) return 0;
+    }
+    return 1;
+}
+
+/* Adaptor preverify/extract rejection paths and aux_rand32 sensitivity. */
+static void test_adaptor_rejections_and_aux(const secp521r1_context *ctx) {
+    const unsigned char *msg = (const unsigned char *)"libp521";
+    unsigned char sk3[66], sk5[66], sk7[66], aux32[32], aux_mod[32], zero32[32];
+    unsigned char presig[132], sig[132], bad[132], out[66], t_ser[66];
+    unsigned char base_sig[132], other_sig[132], base_pre[132], other_pre[132];
+    secp521r1_keypair kp3, kp5;
+    secp521r1_pubkey pk3, pk5, t7, t5;
+    size_t outlen, i;
+
+    set_small_be66(sk3, 3);
+    set_small_be66(sk5, 5);
+    set_small_be66(sk7, 7);
+    CHECK(secp521r1_keypair_create(ctx, &kp3, sk3) == 1);
+    CHECK(secp521r1_keypair_create(ctx, &kp5, sk5) == 1);
+    CHECK(secp521r1_keypair_pub(ctx, &pk3, &kp3) == 1);
+    CHECK(secp521r1_keypair_pub(ctx, &pk5, &kp5) == 1);
+    CHECK(secp521r1_ec_pubkey_create(ctx, &t7, sk7) == 1);
+    CHECK(secp521r1_ec_pubkey_create(ctx, &t5, sk5) == 1);
+    memset(aux32, 0, 32);
+    aux32[31] = 4;
+    CHECK(secp521r1_adaptor_presign(ctx, presig, msg, 7, &kp3, &t7, aux32) == 1);
+    outlen = 66;
+    CHECK(secp521r1_ec_pubkey_serialize(ctx, t_ser, &outlen, &t7, SECP521R1_EC_PACKED) == 1);
+
+    /* adaptor_preverify: positive baseline, also with the static context. */
+    CHECK(secp521r1_adaptor_preverify(ctx, presig, msg, 7, &pk3, &t7) == 1);
+    CHECK(secp521r1_adaptor_preverify(secp521r1_context_static, presig, msg, 7, &pk3, &t7) == 1);
+
+    /* adaptor_preverify: rejections. */
+    memcpy(bad, presig, 132); bad[131] ^= 1;
+    CHECK(secp521r1_adaptor_preverify(ctx, bad, msg, 7, &pk3, &t7) == 0);
+    CHECK(secp521r1_adaptor_preverify(secp521r1_context_static, bad, msg, 7, &pk3, &t7) == 0);
+    memcpy(bad, presig, 132); bad[65] ^= 1;
+    CHECK(secp521r1_adaptor_preverify(ctx, bad, msg, 7, &pk3, &t7) == 0);
+    memcpy(bad, presig, 132); bad[0] ^= 0x80;
+    CHECK(secp521r1_adaptor_preverify(ctx, bad, msg, 7, &pk3, &t7) == 0);
+    CHECK(secp521r1_adaptor_preverify(ctx, presig, (const unsigned char *)"libp522", 7, &pk3, &t7) == 0);
+    CHECK(secp521r1_adaptor_preverify(ctx, presig, msg, 7, &pk5, &t7) == 0);
+    CHECK(secp521r1_adaptor_preverify(ctx, presig, msg, 7, &pk3, &t5) == 0);
+    CHECK(secp521r1_adaptor_preverify(secp521r1_context_static, presig, msg, 7, &pk3, &t5) == 0);
+    memcpy(bad, presig, 132); bad[0] |= 0x7e;
+    CHECK(secp521r1_adaptor_preverify(ctx, bad, msg, 7, &pk3, &t7) == 0);
+    memcpy(bad, presig, 132); memset(bad + 66, 0xff, 66);
+    CHECK(secp521r1_adaptor_preverify(ctx, bad, msg, 7, &pk3, &t7) == 0);
+    memcpy(bad, presig, 132); memcpy(bad, t_ser, 66);
+    CHECK(secp521r1_adaptor_preverify(ctx, bad, msg, 7, &pk3, &t7) == 0);
+
+    /* adaptor_extract: positive baseline and NULL adaptor point. */
+    CHECK(secp521r1_adaptor_adapt(ctx, sig, presig, sk7) == 1);
+    memset(out, 0xa5, 66);
+    CHECK(secp521r1_adaptor_extract(ctx, out, sig, presig, &t7) == 1);
+    CHECK(memcmp(out, sk7, 66) == 0);
+    memset(out, 0xa5, 66);
+    CHECK(secp521r1_adaptor_extract(ctx, out, sig, presig, NULL) == 1);
+    CHECK(memcmp(out, sk7, 66) == 0);
+    memset(out, 0xa5, 66);
+    CHECK(secp521r1_adaptor_extract(secp521r1_context_static, out, sig, presig, NULL) == 1);
+    CHECK(memcmp(out, sk7, 66) == 0);
+
+    /* adaptor_extract: rejections must zero the output. */
+    memcpy(bad, sig, 132); bad[0] ^= 0x80; /* mismatched R */
+    memset(out, 0xa5, 66);
+    CHECK(secp521r1_adaptor_extract(ctx, out, bad, presig, &t7) == 0);
+    CHECK(all_zero_bytes(out, 66));
+    memcpy(bad, sig, 132); memset(bad + 66, 0xff, 66); /* s >= n */
+    memset(out, 0xa5, 66);
+    CHECK(secp521r1_adaptor_extract(ctx, out, bad, presig, &t7) == 0);
+    CHECK(all_zero_bytes(out, 66));
+    memcpy(bad, presig, 132); memset(bad + 66, 0xff, 66); /* z >= n */
+    memset(out, 0xa5, 66);
+    CHECK(secp521r1_adaptor_extract(ctx, out, sig, bad, &t7) == 0);
+    CHECK(all_zero_bytes(out, 66));
+    memset(out, 0xa5, 66); /* s == z */
+    CHECK(secp521r1_adaptor_extract(ctx, out, presig, presig, &t7) == 0);
+    CHECK(all_zero_bytes(out, 66));
+    memset(out, 0xa5, 66); /* adaptor point does not match t */
+    CHECK(secp521r1_adaptor_extract(ctx, out, sig, presig, &t5) == 0);
+    CHECK(all_zero_bytes(out, 66));
+    memset(out, 0xa5, 66);
+    CHECK(secp521r1_adaptor_extract(ctx, out, presig, presig, NULL) == 0);
+    CHECK(all_zero_bytes(out, 66));
+
+    /* aux_rand32: every byte (0..31) must influence the output. */
+    for (i = 0; i < 32; i++) aux32[i] = (unsigned char)(i * 7 + 1);
+    memset(zero32, 0, 32);
+    CHECK(secp521r1_schnorrsig_sign(ctx, base_sig, msg, 7, &kp3, aux32) == 1);
+    CHECK(secp521r1_schnorrsig_verify(ctx, base_sig, msg, 7, &pk3) == 1);
+    CHECK(secp521r1_adaptor_presign(ctx, base_pre, msg, 7, &kp3, &t7, aux32) == 1);
+    CHECK(secp521r1_adaptor_preverify(ctx, base_pre, msg, 7, &pk3, &t7) == 1);
+    for (i = 0; i < 32; i++) {
+        memcpy(aux_mod, aux32, 32);
+        aux_mod[i] ^= 0x55;
+        CHECK(secp521r1_schnorrsig_sign(ctx, other_sig, msg, 7, &kp3, aux_mod) == 1);
+        CHECK(memcmp(base_sig, other_sig, 132) != 0);
+        CHECK(secp521r1_adaptor_presign(ctx, other_pre, msg, 7, &kp3, &t7, aux_mod) == 1);
+        CHECK(memcmp(base_pre, other_pre, 132) != 0);
+    }
+    /* NULL aux_rand32 is documented as 32 zero bytes. */
+    CHECK(secp521r1_schnorrsig_sign(ctx, base_sig, msg, 7, &kp3, NULL) == 1);
+    CHECK(secp521r1_schnorrsig_sign(ctx, other_sig, msg, 7, &kp3, zero32) == 1);
+    CHECK(memcmp(base_sig, other_sig, 132) == 0);
+}
+
+/* MuSig2 + adaptor round trips; at least one must have an odd effective nonce. */
+static void test_musig_adaptor_odd_nonce(const secp521r1_context *ctx) {
+    unsigned char sk3[66], sk5[66], msg32[32], presig[132], final_sig[132], extracted[66];
+    secp521r1_keypair kpA, kpB;
+    secp521r1_pubkey pkA, pkB, agg_pk, adap_pk;
+    const secp521r1_pubkey *pks[2];
+    secp521r1_musig_keyagg_cache cache;
+    secp521r1_musig_secnonce snA, snB;
+    secp521r1_musig_pubnonce pnA, pnB;
+    const secp521r1_musig_pubnonce *pns[2];
+    secp521r1_musig_aggnonce aggn;
+    secp521r1_musig_session sess;
+    secp521r1_musig_partial_sig shA, shB;
+    const secp521r1_musig_partial_sig *shs[2];
+    int attempt, n_odd = 0;
+
+    set_small_be66(sk3, 3);
+    set_small_be66(sk5, 5);
+    CHECK(secp521r1_keypair_create(ctx, &kpA, sk3) == 1);
+    CHECK(secp521r1_keypair_create(ctx, &kpB, sk5) == 1);
+    CHECK(secp521r1_keypair_pub(ctx, &pkA, &kpA) == 1);
+    CHECK(secp521r1_keypair_pub(ctx, &pkB, &kpB) == 1);
+    pks[0] = &pkA; pks[1] = &pkB;
+    CHECK(secp521r1_musig_pubkey_agg(ctx, &agg_pk, &cache, pks, 2) == 1);
+    CHECK(secp521r1_ec_pubkey_create(ctx, &adap_pk, sk3) == 1); /* adaptor secret 3 */
+
+    for (attempt = 0; attempt < 24; attempt++) {
+        memset(msg32, 0, 32);
+        msg32[31] = (unsigned char)(attempt + 1);
+        CHECK(secp521r1_musig_nonce_gen_counter(ctx, &snA, &pnA, (uint64_t)attempt, &kpA, msg32, 32, &cache, NULL) == 1);
+        CHECK(secp521r1_musig_nonce_gen_counter(ctx, &snB, &pnB, (uint64_t)attempt, &kpB, msg32, 32, &cache, NULL) == 1);
+        pns[0] = &pnA; pns[1] = &pnB;
+        CHECK(secp521r1_musig_nonce_agg(ctx, &aggn, pns, 2) == 1);
+        CHECK(secp521r1_musig_nonce_process(ctx, &sess, &aggn, msg32, 32, &cache, &adap_pk) == 1);
+        CHECK(secp521r1_musig_partial_sign(ctx, &shA, &snA, &kpA, &cache, &sess) == 1);
+        CHECK(secp521r1_musig_partial_sign(ctx, &shB, &snB, &kpB, &cache, &sess) == 1);
+        CHECK(secp521r1_musig_partial_sig_verify(ctx, &shA, &pnA, &pkA, &cache, &sess) == 1);
+        CHECK(secp521r1_musig_partial_sig_verify(ctx, &shB, &pnB, &pkB, &cache, &sess) == 1);
+        shs[0] = &shA; shs[1] = &shB;
+        CHECK(secp521r1_musig_partial_sig_agg(ctx, presig, &sess, shs, 2) == 1);
+        CHECK(secp521r1_adaptor_preverify(ctx, presig, msg32, 32, &agg_pk, &adap_pk) == 1);
+        CHECK(secp521r1_adaptor_preverify(ctx, presig, msg32, 32, &agg_pk, &pkB) == 0);
+        CHECK(secp521r1_adaptor_adapt(ctx, final_sig, presig, sk3) == 1);
+        CHECK(secp521r1_schnorrsig_verify(ctx, final_sig, msg32, 32, &agg_pk) == 1);
+        CHECK(secp521r1_adaptor_extract(ctx, extracted, final_sig, presig, &adap_pk) == 1);
+        CHECK(memcmp(extracted, sk3, 66) == 0);
+        if (presig[0] & 0x80) n_odd++;
+    }
+    CHECK(n_odd > 0);
+}
+
 /* 3. Roasbeef libp521/v4 packed66 vectors (HD + Schnorr + Adaptor + MuSig2 x 4). */
 static void test_roasbeef_vectors(const secp521r1_context *ctx) {
     unsigned char seed[64], sk3[66], sk5[66], out146[146], id32[32], pk66[66];
@@ -458,6 +621,8 @@ static void test_roasbeef_vectors(const secp521r1_context *ctx) {
             CHECK(memcmp(extracted, adap_sk, 66) == 0);
         }
     }
+    test_adaptor_rejections_and_aux(ctx);
+    test_musig_adaptor_odd_nonce(ctx);
     printf("  Roasbeef libp521/v4 packed66 (all 57 vectors: HD, Schnorr, Adaptor, MuSig2 x4) PASSED.\n");
 }
 
