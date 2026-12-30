@@ -2,6 +2,8 @@
 #ifndef P521_EXHAUSTIVE_GROUPS_H
 #define P521_EXHAUSTIVE_GROUPS_H
 
+#include "util.h"
+
 /* Small prime-order subgroups on genuine a = -3 curves y^2 = x^3 - 3*x + b
  * over the real NIST P-521 base field F_(2^521 - 1). */
 
