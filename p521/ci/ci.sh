@@ -124,6 +124,15 @@ p521_compile $P521_ALL_CFLAGS $P521_DEFS $P521_INC -c src/precomputed_ecmult.c -
 p521_compile $P521_ALL_CFLAGS $P521_DEFS $P521_INC -c src/precomputed_ecmult_gen.c -o "$B/precomputed_ecmult_gen.o"
 "$P521_AR" rcs "$B/libsecp521r1.a" "$B/secp521r1.o" "$B/precomputed_ecmult.o" "$B/precomputed_ecmult_gen.o"
 
+# Optional stack-frame gate: when P521_FRAME_LIMIT is set, rebuild the library
+# translation unit with a hard frame-size bound. Combine with WIDEMUL=int128_struct
+# (or int64) and CFLAGS=-DP521_WINDOW_A=<n> to gate non-default field kernels.
+if [ -n "${P521_FRAME_LIMIT:-}" ]; then
+    echo "p521/ci/ci.sh: enforcing frame limit ${P521_FRAME_LIMIT} bytes (WIDEMUL=$WIDEMUL)"
+    p521_compile $P521_ALL_CFLAGS -Werror=frame-larger-than="$P521_FRAME_LIMIT" $P521_DEFS $P521_INC \
+        -c src/secp521r1.c -o "$B/secp521r1_frame.o"
+fi
+
 # When upstream matrix disables any module, verify P-521 compiles cleanly with that
 # reduced module subset (respecting EXTRAKEYS dependency for SCHNORRSIG/MUSIG/SILENTPAYMENTS).
 SUBSET_MODS="-DENABLE_MODULE_HD"
