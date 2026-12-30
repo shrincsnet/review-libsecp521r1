@@ -24,7 +24,11 @@ SECP521R1_API SECP521R1_WARN_UNUSED_RESULT int secp521r1_schnorrsig_sign(
     const unsigned char *aux_rand32
 ) SECP521R1_ARG_NONNULL(1) SECP521R1_ARG_NONNULL(2) SECP521R1_ARG_NONNULL(5);
 
-/* Verify a 132-byte libp521/v4 Schnorr signature (accelerated by 2D Antipa Half-GCD). */
+/* Verify a 132-byte libp521/v4 Schnorr signature (accelerated by 2D Antipa Half-GCD).
+ * The scalar s must satisfy 0 <= s < n; any s >= n is rejected. A zero s is not
+ * special-cased: it is accepted exactly when the verification equation holds
+ * (such a signature is practically unconstructible, like a zero nonce). Only the
+ * exact (r, s) produced by signing is valid; (r, n - s) is rejected. */
 SECP521R1_API SECP521R1_WARN_UNUSED_RESULT int secp521r1_schnorrsig_verify(
     const secp521r1_context *ctx,
     const unsigned char *sig132,
