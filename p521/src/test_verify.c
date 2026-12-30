@@ -28,6 +28,27 @@
 #include "testdata/wycheproof_ecdh.h"
 #include "testdata/roasbeef_vectors.h"
 
+/* C89 compile-time size check: a wrongly sized vector array fails the build. */
+#define P521_RV_SIZE_CHECK(name, n) \
+    typedef char p521_size_check_##name[(sizeof(name) == (n)) ? 1 : -1]
+
+P521_RV_SIZE_CHECK(p521_rv_shake_master, 130);
+P521_RV_SIZE_CHECK(p521_rv_shake_hardened, 130);
+P521_RV_SIZE_CHECK(p521_rv_shake_normal, 130);
+P521_RV_SIZE_CHECK(p521_rv_shake_normalPub, 66);
+P521_RV_SIZE_CHECK(p521_rv_shake_public, 66);
+P521_RV_SIZE_CHECK(p521_rv_shake_signature, 132);
+P521_RV_SIZE_CHECK(p521_rv_hd_hd_master_scalar, 66);
+P521_RV_SIZE_CHECK(p521_rv_hd_hd_master_id, 32);
+P521_RV_SIZE_CHECK(p521_rv_hd_hd_master_private, 146);
+P521_RV_SIZE_CHECK(p521_rv_hd_hd_master_public, 146);
+P521_RV_SIZE_CHECK(p521_rv_hd_hd_hardened_id, 32);
+P521_RV_SIZE_CHECK(p521_rv_hd_hd_hardened_private, 146);
+P521_RV_SIZE_CHECK(p521_rv_hd_hd_hardened_public, 146);
+P521_RV_SIZE_CHECK(p521_rv_hd_hd_normal_id, 32);
+P521_RV_SIZE_CHECK(p521_rv_hd_hd_normal_private, 146);
+P521_RV_SIZE_CHECK(p521_rv_hd_hd_normal_public, 146);
+
 #define CHECK(cond) do { \
     if (!(cond)) { \
         fprintf(stderr, "%s:%d: CHECK FAILED: %s\n", __FILE__, __LINE__, #cond); \
