@@ -114,6 +114,127 @@ static int ecdh_raw_x66_cb(unsigned char *out, const unsigned char *x66, const u
     return 1;
 }
 
+#include <stdint.h>
+
+/* Small independent SHAKE256 reference (spec-style Keccak-f[1600]) used to
+ * check multi-block squeezes of secp521r1_tagged_shake256. */
+static uint64_t ref_rotl64(uint64_t v, int n) {
+    return n == 0 ? v : ((v << n) | (v >> (64 - n)));
+}
+
+static void ref_keccakf(uint64_t a[25]) {
+    static const uint64_t rc[24] = {
+        0x0000000000000001ULL, 0x0000000000008082ULL, 0x800000000000808aULL, 0x8000000080008000ULL,
+        0x000000000000808bULL, 0x0000000080000001ULL, 0x8000000080008081ULL, 0x8000000000008009ULL,
+        0x000000000000008aULL, 0x0000000000000088ULL, 0x0000000080008009ULL, 0x000000008000000aULL,
+        0x000000008000808bULL, 0x800000000000008bULL, 0x8000000000008089ULL, 0x8000000000008003ULL,
+        0x8000000000008002ULL, 0x8000000000000080ULL, 0x000000000000800aULL, 0x800000008000000aULL,
+        0x8000000080008081ULL, 0x8000000000008080ULL, 0x0000000080000001ULL, 0x8000000080008008ULL
+    };
+    int rot[25];
+    uint64_t b[25], c[5], d;
+    int x, y, t, r, nx, ny;
+
+    for (t = 0; t < 25; t++) rot[t] = 0;
+    x = 1; y = 0;
+    for (t = 0; t < 24; t++) {
+        rot[x + 5 * y] = ((t + 1) * (t + 2) / 2) % 64;
+        nx = y;
+        ny = (2 * x + 3 * y) % 5;
+        x = nx; y = ny;
+    }
+    for (r = 0; r < 24; r++) {
+        for (x = 0; x < 5; x++) {
+            c[x] = a[x] ^ a[x + 5] ^ a[x + 10] ^ a[x + 15] ^ a[x + 20];
+        }
+        for (x = 0; x < 5; x++) {
+            d = c[(x + 4) % 5] ^ ref_rotl64(c[(x + 1) % 5], 1);
+            for (y = 0; y < 5; y++) a[x + 5 * y] ^= d;
+        }
+        for (x = 0; x < 5; x++) {
+            for (y = 0; y < 5; y++) {
+                b[y + 5 * ((2 * x + 3 * y) % 5)] = ref_rotl64(a[x + 5 * y], rot[x + 5 * y]);
+            }
+        }
+        for (x = 0; x < 5; x++) {
+            for (y = 0; y < 5; y++) {
+                a[x + 5 * y] = b[x + 5 * y] ^ ((~b[(x + 1) % 5 + 5 * y]) & b[(x + 2) % 5 + 5 * y]);
+            }
+        }
+        a[0] ^= rc[r];
+    }
+}
+
+static void ref_shake256(unsigned char *out, size_t outlen, const unsigned char *in, size_t inlen) {
+    uint64_t st[25];
+    size_t i, pos = 0;
+    for (i = 0; i < 25; i++) st[i] = 0;
+    for (i = 0; i < inlen; i++) {
+        st[pos / 8] ^= ((uint64_t)in[i]) << (8 * (pos % 8));
+        if (++pos == 136) { ref_keccakf(st); pos = 0; }
+    }
+    st[pos / 8] ^= ((uint64_t)0x1f) << (8 * (pos % 8));
+    st[16] ^= ((uint64_t)0x80) << 56;
+    ref_keccakf(st);
+    pos = 0;
+    for (i = 0; i < outlen; i++) {
+        if (pos == 136) { ref_keccakf(st); pos = 0; }
+        out[i] = (unsigned char)((st[pos / 8] >> (8 * (pos % 8))) & 0xff);
+        pos++;
+    }
+}
+
+static size_t ref_put_be64(unsigned char *p, uint64_t v) {
+    int i;
+    for (i = 0; i < 8; i++) p[i] = (unsigned char)(v >> (56 - 8 * i));
+    return 8;
+}
+
+static size_t ref_put_frame(unsigned char *p, const unsigned char *data, size_t len) {
+    size_t n = ref_put_be64(p, (uint64_t)len);
+    if (len > 0) memcpy(p + n, data, len);
+    return n + len;
+}
+
+/* Compare secp521r1_tagged_shake256 byte-for-byte with the reference, including
+ * outputs that cross the 136-byte SHAKE256 rate boundary one or more times. */
+static void test_tagged_shake256_multiblock(const secp521r1_context *ctx) {
+    static const unsigned char empty_vec[32] = {
+        0x46,0xb9,0xdd,0x2b,0x0b,0xa8,0x8d,0x13,0x23,0x3b,0x3f,0xeb,0x74,0x3e,0xeb,0x24,
+        0x3f,0xcd,0x52,0xea,0x62,0xb8,0x1b,0x82,0xb5,0x0c,0x27,0x64,0x6e,0xd5,0x76,0x2f
+    };
+    static const size_t lens[] = { 135, 136, 137, 200, 272, 273, 300 };
+    const unsigned char tag[8] = { 't','e','s','t','/','t','a','g' };
+    unsigned char msg[33];
+    unsigned char got[320], want[320], in[256], chk[32];
+    size_t li, i, n;
+
+    /* Sanity check the reference itself against SHAKE256(""). */
+    ref_shake256(chk, 32, NULL, 0);
+    CHECK(memcmp(chk, empty_vec, 32) == 0);
+
+    for (i = 0; i < sizeof(msg); i++) msg[i] = (unsigned char)(i * 7 + 3);
+
+    for (li = 0; li < sizeof(lens) / sizeof(lens[0]); li++) {
+        size_t outlen = lens[li];
+        memset(got, 0xa5, sizeof(got));
+        memset(want, 0, sizeof(want));
+        n = 0;
+        n += ref_put_frame(in + n, (const unsigned char *)"libp521/v4", 10);
+        n += ref_put_frame(in + n, (const unsigned char *)"SHAKE256", 8);
+        n += ref_put_frame(in + n, tag, sizeof(tag));
+        n += ref_put_be64(in + n, (uint64_t)outlen);
+        n += ref_put_frame(in + n, msg, sizeof(msg));
+        CHECK(n <= sizeof(in));
+        ref_shake256(want, outlen, in, n);
+
+        CHECK(secp521r1_tagged_shake256(ctx, got, outlen, tag, sizeof(tag), msg, sizeof(msg)) == 1);
+        CHECK(memcmp(got, want, outlen) == 0);
+        /* No write past outlen. */
+        CHECK(got[outlen] == 0xa5);
+    }
+}
+
 /* 2. Wycheproof P-521 ECDH (all 662 extracted SEC1 point vectors). */
 static void test_wycheproof_ecdh(const secp521r1_context *ctx) {
     size_t i;
@@ -156,6 +277,7 @@ static void test_wycheproof_ecdh(const secp521r1_context *ctx) {
         CHECK(memcmp(s1, s2, 64) == 0);
         CHECK(memcmp(sh1, s1, 32) != 0);
     }
+    test_tagged_shake256_multiblock(ctx);
     printf("  Wycheproof ECDH: %d valid, %d invalid PASSED.\n", n_valid, n_invalid);
 }
 
