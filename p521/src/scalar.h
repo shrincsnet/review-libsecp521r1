@@ -37,6 +37,9 @@ static void p521_scalar_cadd_bit(p521_scalar *r, unsigned int bit, int flag);
 static void p521_scalar_mul(p521_scalar *r, const p521_scalar *a, const p521_scalar *b);
 static int p521_scalar_shr_int(p521_scalar *r, int n);
 static void p521_scalar_inverse(p521_scalar *r, const p521_scalar *a);
+/* Variable-time inverse: its running time depends on the value of a. It must
+ * only be called with public data (e.g. signature or verification values).
+ * Use p521_scalar_inverse for any secret or secret-derived scalar. */
 static void p521_scalar_inverse_var(p521_scalar *r, const p521_scalar *a);
 static void p521_scalar_negate(p521_scalar *r, const p521_scalar *a);
 static int p521_scalar_is_zero(const p521_scalar *a);
