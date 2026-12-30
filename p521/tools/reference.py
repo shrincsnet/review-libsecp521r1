@@ -378,6 +378,12 @@ def check_all() -> None:
     pt0 = decode_packed(b"\x00" * SIZE)
     assert pt0 is not None and pt0[0] == 0 and (pt0[1] & 1) == 0 and is_on_curve(pt0)
     assert encode_packed(pt0) == b"\x00" * SIZE
+    # x = p must be rejected by the packed and SEC 1 decoders (no silent reduction mod p).
+    x_p = b"\xff" * 65
+    assert decode_packed(b"\x01" + x_p) is None
+    assert decode_packed(b"\x81" + x_p) is None
+    assert decode_sec1(b"\x02\x01" + x_p) is None
+    assert decode_sec1(b"\x03\x01" + x_p) is None
     # Verify SWU Z = -4 satisfies RFC 9380 conditions.
     assert pow(SWU_Z, (P - 1) // 2, P) == P - 1
     x_exc = (B * pow((SWU_Z * A) % P, P - 2, P)) % P

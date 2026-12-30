@@ -114,6 +114,128 @@ static int ecdh_raw_x66_cb(unsigned char *out, const unsigned char *x66, const u
     return 1;
 }
 
+/* Negative and encoding tests for secp521r1_ec_pubkey_parse. */
+static void test_pubkey_parse_negative(const secp521r1_context *ctx) {
+    unsigned char sk[66], ser66[66], ser67[67], ser133[133], buf[134], xp[66], zero66[66];
+    static const unsigned char prefixes[] = {0x00, 0x01, 0x02, 0x03, 0x04, 0x06, 0x07, 0x80, 0x81};
+    static const size_t bad_lens[] = {65, 68, 132, 134};
+    secp521r1_pubkey pk, out;
+    secp521r1_context *tmp = secp521r1_context_clone(ctx);
+    size_t len, i, j, k;
+    unsigned int b, bit;
+    int illegal = 0;
+
+    CHECK(tmp != NULL);
+    secp521r1_context_set_illegal_callback(tmp, counting_illegal_cb, &illegal);
+
+    set_small_be66(sk, 1);
+    CHECK(secp521r1_ec_pubkey_create(ctx, &pk, sk) == 1);
+    len = 66;
+    CHECK(secp521r1_ec_pubkey_serialize(ctx, ser66, &len, &pk, SECP521R1_EC_PACKED) == 1);
+    CHECK(len == 66);
+    len = 67;
+    CHECK(secp521r1_ec_pubkey_serialize(ctx, ser67, &len, &pk, SECP521R1_EC_COMPRESSED) == 1);
+    CHECK(len == 67);
+    len = 133;
+    CHECK(secp521r1_ec_pubkey_serialize(ctx, ser133, &len, &pk, SECP521R1_EC_UNCOMPRESSED) == 1);
+    CHECK(len == 133);
+
+    /* Serializer prefixes. */
+    CHECK(ser133[0] == 0x04);
+    CHECK(ser67[0] == 0x02 || ser67[0] == 0x03);
+    CHECK((ser66[0] & 0x7e) == 0);
+
+    /* Sanity: the valid encodings parse. */
+    CHECK(secp521r1_ec_pubkey_parse(tmp, &out, ser66, 66) == 1);
+    CHECK(secp521r1_ec_pubkey_parse(tmp, &out, ser67, 67) == 1);
+    CHECK(secp521r1_ec_pubkey_parse(tmp, &out, ser133, 133) == 1);
+
+    /* x = p (0x01 || 0xff^65) must be rejected in every encoding. */
+    memset(xp, 0xff, sizeof(xp));
+    xp[0] = 0x01;
+    memcpy(buf, xp, 66);
+    buf[0] = 0x01;
+    CHECK(secp521r1_ec_pubkey_parse(tmp, &out, buf, 66) == 0);
+    buf[0] = 0x81;
+    CHECK(secp521r1_ec_pubkey_parse(tmp, &out, buf, 66) == 0);
+    buf[0] = 0x02;
+    memcpy(buf + 1, xp, 66);
+    CHECK(secp521r1_ec_pubkey_parse(tmp, &out, buf, 67) == 0);
+    buf[0] = 0x03;
+    CHECK(secp521r1_ec_pubkey_parse(tmp, &out, buf, 67) == 0);
+    memcpy(buf, ser133, 133);
+    memcpy(buf + 1, xp, 66);
+    CHECK(secp521r1_ec_pubkey_parse(tmp, &out, buf, 133) == 0);
+
+    /* Every packed66 first byte with any of bits 6..1 set must be rejected. */
+    memset(zero66, 0, sizeof(zero66));
+    for (b = 0; b < 256; b++) {
+        if ((b & 0x7eU) == 0) continue;
+        memcpy(buf, ser66, 66);
+        buf[0] = (unsigned char)b;
+        CHECK(secp521r1_ec_pubkey_parse(tmp, &out, buf, 66) == 0);
+        memcpy(buf, zero66, 66);
+        buf[0] = (unsigned char)b;
+        CHECK(secp521r1_ec_pubkey_parse(tmp, &out, buf, 66) == 0);
+    }
+
+    /* Cross-length prefix aliases: wrong prefix for the given length. */
+    {
+        static const unsigned char p66[] = {0x02, 0x03, 0x04, 0x06, 0x07};
+        static const unsigned char p67[] = {0x00, 0x01, 0x80, 0x81, 0x04, 0x06, 0x07};
+        static const unsigned char p133[] = {0x00, 0x01, 0x80, 0x81, 0x02, 0x03};
+        for (i = 0; i < sizeof(p66); i++) {
+            memcpy(buf, ser133, 66);
+            buf[0] = p66[i];
+            CHECK(secp521r1_ec_pubkey_parse(tmp, &out, buf, 66) == 0);
+        }
+        for (i = 0; i < sizeof(p67); i++) {
+            memcpy(buf, ser133, 67);
+            buf[0] = p67[i];
+            CHECK(secp521r1_ec_pubkey_parse(tmp, &out, buf, 67) == 0);
+        }
+        for (i = 0; i < sizeof(p133); i++) {
+            memcpy(buf, ser133, 133);
+            buf[0] = p133[i];
+            CHECK(secp521r1_ec_pubkey_parse(tmp, &out, buf, 133) == 0);
+        }
+    }
+
+    /* Neighbouring lengths with every plausible prefix must be rejected. */
+    for (j = 0; j < sizeof(bad_lens) / sizeof(bad_lens[0]); j++) {
+        for (i = 0; i < sizeof(prefixes); i++) {
+            memset(buf, 0, sizeof(buf));
+            k = bad_lens[j] - 1;
+            if (k > 132) k = 132;
+            memcpy(buf + 1, ser133 + 1, k);
+            buf[0] = prefixes[i];
+            CHECK(secp521r1_ec_pubkey_parse(tmp, &out, buf, bad_lens[j]) == 0);
+        }
+    }
+
+    /* Spare bits 1..7 of the top byte of x must be rejected (67 and 133 byte forms). */
+    for (bit = 1; bit < 8; bit++) {
+        ser67[1] ^= (unsigned char)(1U << bit);
+        CHECK(secp521r1_ec_pubkey_parse(tmp, &out, ser67, 67) == 0);
+        ser67[1] ^= (unsigned char)(1U << bit);
+
+        ser133[1] ^= (unsigned char)(1U << bit);
+        CHECK(secp521r1_ec_pubkey_parse(tmp, &out, ser133, 133) == 0);
+        ser133[1] ^= (unsigned char)(1U << bit);
+
+        ser133[67] ^= (unsigned char)(1U << bit);
+        CHECK(secp521r1_ec_pubkey_parse(tmp, &out, ser133, 133) == 0);
+        ser133[67] ^= (unsigned char)(1U << bit);
+    }
+
+    /* Restored buffers still parse. */
+    CHECK(secp521r1_ec_pubkey_parse(tmp, &out, ser67, 67) == 1);
+    CHECK(secp521r1_ec_pubkey_parse(tmp, &out, ser133, 133) == 1);
+
+    secp521r1_context_destroy(tmp);
+    printf("  Public key parse negative / encoding tests PASSED.\n");
+}
+
 /* 2. Wycheproof P-521 ECDH (all 662 extracted SEC1 point vectors). */
 static void test_wycheproof_ecdh(const secp521r1_context *ctx) {
     size_t i;
@@ -157,6 +279,7 @@ static void test_wycheproof_ecdh(const secp521r1_context *ctx) {
         CHECK(memcmp(sh1, s1, 32) != 0);
     }
     printf("  Wycheproof ECDH: %d valid, %d invalid PASSED.\n", n_valid, n_invalid);
+    test_pubkey_parse_negative(ctx);
 }
 
 /* 3. Roasbeef libp521/v4 packed66 vectors (HD + Schnorr + Adaptor + MuSig2 x 4). */
