@@ -216,7 +216,8 @@ if [ "$RUN_VERIFY" = "yes" ]; then
 fi
 
 # 3. Run constant-time tests (MSan or Valgrind) when requested.
-if [ "$CTIMETESTS" = "yes" ] && [ "$CXX_MODE" = "no" ]; then
+# This also runs for C++ (-fpermissive) builds so the harness is covered there too.
+if [ "$CTIMETESTS" = "yes" ]; then
     if [ "$MSAN_ACTIVE" = "yes" ]; then
         # Match configure.ac: disable eager param/retval checks for MSan ctime_tests.
         CT_EXTRA="-fno-sanitize-memory-param-retval"
