@@ -70,7 +70,11 @@ All 10 public C89/C++ headers live in `p521/include/`:
   blinded signed-digit `11×6×8` comb (`ecmult_gen`), and Hamburg 5-bit signed-digit
   `ecmult_const`, verified under Valgrind `ctime_tests`.
 - **Zero floating-point / strict C89:** Compiles cleanly with `-std=c89
-  -pedantic-errors -mgeneral-regs-only -Wall -Wextra -Werror`.
+  -pedantic-errors -Wno-long-long -Wno-unused-function -mgeneral-regs-only
+  -Wall -Wextra -Werror` (the Makefile and CI use exactly these flags). The
+  `-Wno-long-long` is needed for the `ULL` limb and hash constants in the
+  implementation; the public headers in `p521/include/` compile cleanly
+  without the two `-Wno-*` options.
 - **Explicit stack scrubbing:** Secret temporaries and one-shot MuSig2
   `secnonce` structs are wiped via `secp256k1_memclear_explicit`.
 
@@ -98,7 +102,9 @@ See [BENCHMARKING.md](BENCHMARKING.md) for performance details and
 The table below reports **per-function compiled stack frames** (`gcc -O2
 -Wstack-usage` on x86-64) for both the 64-bit `9×58` and portable 32-bit
 `21×25` (`-DUSE_FORCE_WIDEMUL_INT64`) field backends, alongside estimated
-**peak call-chain stack depth** (including callees):
+**sums of the named frames** (callees below the last function a row names are
+not included), followed by **measured peak** stack use of whole public calls
+(`gcc -O2`):
 
 | Function / Call Chain | `9×58` (`W_A=6`) | `9×58` (`W_A=4`) | `21×25` (`W_A=6`) | `21×25` (`W_A=4`) |
 |---|---:|---:|---:|---:|
@@ -106,11 +112,16 @@ The table below reports **per-function compiled stack frames** (`gcc -O2
 | `p521_ecmult` (frame) | `5.7 KB` | `3.0 KB` | `6.3 KB` | `3.2 KB` |
 | `p521_ecmult_const` (frame) | `4.4 KB` | `4.4 KB` | `5.0 KB` | `5.0 KB` |
 | `p521_ecmult_multi_simple_var` (frame) | `1.2 KB` | `1.2 KB` | `1.1 KB` | `1.1 KB` |
-| **Peak chain: Schnorr verify** (`verify` → `antipa` → `coz`) | `~12.6 KB` | `~6.2 KB` | `~14.0 KB` | `~6.8 KB` |
-| **Peak chain: MuSig2 keyagg** (`pubkey_agg` → `simple_var` → `ecmult`) | `~8.4 KB` | `~5.7 KB` | `~8.9 KB` | `~5.9 KB` |
-| **Peak chain: ECDSA verify / recover** | `~7.3 KB` | `~4.6 KB` | `~8.1 KB` | `~5.0 KB` |
+| **Sum of frames: Schnorr verify** (`verify` → `antipa` → `coz`) | `~12.6 KB` | `~6.2 KB` | `~14.0 KB` | `~6.8 KB` |
+| **Sum of frames: MuSig2 keyagg** (`pubkey_agg` → `simple_var` → `ecmult`) | `~8.4 KB` | `~5.7 KB` | `~8.9 KB` | `~5.9 KB` |
+| **Sum of frames: ECDSA verify / recover** | `~7.3 KB` | `~4.6 KB` | `~8.1 KB` | `~5.0 KB` |
+| **Measured peak: Schnorr verify** | `13.6 KB` | `7.2 KB` | n/m | n/m |
+| **Measured peak: MuSig2 keyagg** | `10.5 KB` | `7.8 KB` | n/m | n/m |
+| **Measured peak: ECDSA verify** | `9.4 KB` | `6.7 KB` | n/m | n/m |
+| **Measured peak: `secp521r1_schnorrsig_sign`** (own frame + self-verification) | `13.6 KB` | `7.2 KB` | `14.9 KB` | `7.7 KB` |
+| **Measured peak: `secp521r1_adaptor_presign`** (own frame + pre-verification) | `14.6 KB` | `8.2 KB` | `16.1 KB` | `8.8 KB` |
 
-<sub>*At `-DP521_WINDOW_A=4`, GCC inlines `p521_ecmult_verify_antipa` into `p521_schnorr_verify_equation` (4.9 KB / 5.3 KB combined frame). `secp521r1_musig_pubkey_agg` passes `scratch = NULL` to `p521_ecmult_multi_var` (matching upstream `libsecp256k1`), using `p521_ecmult_multi_simple_var`. CI enforces `-Wframe-larger-than=6144` on `-DP521_WINDOW_A=4` (`9×58` and `21×25`) and `-Wframe-larger-than=5120` on `-DP521_WINDOW_A=2`.</sub>
+<sub>n/m: not measured. `secp521r1_schnorrsig_sign` and `secp521r1_adaptor_presign` verify their own output before returning, so the whole verification chain runs below their frames. *At `-DP521_WINDOW_A=4`, GCC inlines `p521_ecmult_verify_antipa` into `p521_schnorr_verify_equation` (4.9 KB / 5.3 KB combined frame). `secp521r1_musig_pubkey_agg` passes `scratch = NULL` to `p521_ecmult_multi_var` (matching upstream `libsecp256k1`), using `p521_ecmult_multi_simple_var`. CI enforces `-Wframe-larger-than=6144` on `-DP521_WINDOW_A=4` (`9×58` and `21×25`) and `-Wframe-larger-than=5120` on `-DP521_WINDOW_A=2`.</sub>
 
 For constrained MCUs and hardware wallets (e.g., 16 KB thread stacks and tight
 flash budgets), compile with `-DP521_WINDOW_A=4` (valid range `2..6`; `2` cuts
