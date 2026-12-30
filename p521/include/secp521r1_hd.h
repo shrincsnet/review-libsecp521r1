@@ -61,7 +61,9 @@ SECP521R1_API SECP521R1_WARN_UNUSED_RESULT int secp521r1_hd_key_id(
     const secp521r1_pubkey *pubkey
 ) SECP521R1_ARG_NONNULL(1) SECP521R1_ARG_NONNULL(2) SECP521R1_ARG_NONNULL(3);
 
-/* Extract the 66-byte secret key and/or 64-byte chaincode from an xpriv. */
+/* Extract the 66-byte secret key from an xpriv. This function does not output
+ * the chaincode; to obtain it, serialize the xpriv with
+ * secp521r1_hd_xpriv_serialize and read bytes 16..79 of the 146-byte result. */
 SECP521R1_API SECP521R1_WARN_UNUSED_RESULT int secp521r1_hd_xpriv_seckey(
     const secp521r1_context *ctx,
     unsigned char *seckey66,

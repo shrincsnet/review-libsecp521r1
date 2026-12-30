@@ -41,6 +41,11 @@ extern "C" {
 #   define SECP521R1_API
 #  endif
 # else
+/* On Windows, public symbols are declared dllimport unless SECP521R1_STATIC
+ * is defined. This project only builds a static library (libsecp521r1.a), so
+ * Windows clients linking against it MUST compile with -DSECP521R1_STATIC;
+ * otherwise every symbol becomes an undefined __imp_secp521r1_* reference at
+ * link time. */
 #  if defined(_WIN32) && !defined(SECP521R1_STATIC)
 #   define SECP521R1_API __declspec(dllimport)
 #  else
@@ -129,8 +134,14 @@ typedef int (*secp521r1_nonce_function)(
 #define SECP521R1_EC_COMPRESSED   (SECP521R1_FLAGS_TYPE_COMPRESSION | SECP521R1_FLAGS_BIT_COMPRESSION)
 #define SECP521R1_EC_UNCOMPRESSED (SECP521R1_FLAGS_TYPE_COMPRESSION)
 
+/* Run the library's built-in internal consistency checks.
+ *
+ * Callers that use secp521r1_context_static should call this function once
+ * before first use of that context. */
 SECP521R1_API void secp521r1_selftest(void);
 
+/* A static, read-only context usable for verification-only operations. Call
+ * secp521r1_selftest() once before first use. */
 SECP521R1_API extern const secp521r1_context *const secp521r1_context_static;
 
 SECP521R1_API secp521r1_context *secp521r1_context_create(
@@ -340,7 +351,13 @@ SECP521R1_API SECP521R1_WARN_UNUSED_RESULT int secp521r1_ec_pubkey_combine(
 
 /* Compute Roasbeef libp521/v4 length-framed SHAKE256:
  *   D(outlen, tag, msg) = SHAKE256(F("libp521/v4") || F("SHAKE256") || F(tag) || U64_BE(outlen) || F(msg)).
- * out may be NULL when outlen == 0; tag may be NULL when taglen == 0; msg may be NULL when msglen == 0. */
+ * out may be NULL when outlen == 0; tag may be NULL when taglen == 0; msg may be NULL when msglen == 0.
+ *
+ * tag and msg are byte strings of exactly taglen and msglen bytes; zero bytes
+ * within that count are ordinary data. A C string literal carries an automatic
+ * terminating zero byte: if only the characters of the literal are intended,
+ * pass sizeof(literal) - 1, not sizeof(literal), since the two give different
+ * (both valid) digests. */
 SECP521R1_API SECP521R1_WARN_UNUSED_RESULT int secp521r1_tagged_shake256(
     const secp521r1_context *ctx,
     unsigned char *out,
