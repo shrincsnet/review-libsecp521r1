@@ -53,20 +53,25 @@ static void run_field_tests(void) {
         CHECK(p521_fe_set_bytes_limit(&a, v->a));
         CHECK(p521_fe_set_bytes_limit(&b, v->b));
 
+        memset(buf, 0xaa, sizeof(buf));
+
         p521_fe_get_bytes(buf, &a);
         CHECK(memcmp(buf, v->a, 66) == 0);
 
         /* add */
+        memset(buf, 0xaa, sizeof(buf));
         c = a; p521_fe_add(&c, &b); p521_fe_normalize(&c);
         p521_fe_get_bytes(buf, &c);
         CHECK(memcmp(buf, v->add, 66) == 0);
 
         /* sub (both negate+add and fused sub) */
+        memset(buf, 0xaa, sizeof(buf));
         p521_fe_sub(&c, &a, &b, 1); p521_fe_normalize(&c);
         p521_fe_get_bytes(buf, &c);
         CHECK(memcmp(buf, v->sub, 66) == 0);
 
         /* sub2 */
+        memset(buf, 0xaa, sizeof(buf));
         p521_fe_sub2(&c, &a, &b, 1);
         p521_fe_add(&c, &b);
         p521_fe_normalize(&c);
@@ -74,16 +79,23 @@ static void run_field_tests(void) {
         CHECK(memcmp(buf, v->sub, 66) == 0);
 
         /* mul */
+        memset(buf, 0xaa, sizeof(buf));
+        p521_fe_set_int(&c, 5);
         p521_fe_mul(&c, &a, &b); p521_fe_normalize(&c);
         p521_fe_get_bytes(buf, &c);
         CHECK(memcmp(buf, v->mul, 66) == 0);
 
         /* sqr */
+        memset(buf, 0xaa, sizeof(buf));
+        p521_fe_set_int(&c, 5);
         p521_fe_sqr(&c, &a); p521_fe_normalize(&c);
         p521_fe_get_bytes(buf, &c);
         CHECK(memcmp(buf, v->sqr, 66) == 0);
 
         /* inv (CT and VT) */
+        memset(buf, 0xaa, sizeof(buf));
+        p521_fe_set_int(&c, 5);
+        p521_fe_set_int(&d, 7);
         p521_fe_inv(&c, &a);
         p521_fe_inv_var(&d, &a);
         CHECK(p521_fe_equal(&c, &d));
@@ -122,6 +134,49 @@ static void run_field_tests(void) {
     p521_fe_set_bytes_mod(&a, buf);
     p521_fe_set_int(&b, 1);
     CHECK(p521_fe_equal(&a, &b));
+
+    /* 2b. 2^512 byte seam and every single high bit (521..527) rejected. */
+    {
+        unsigned char in[66], out[66];
+        p521_fe x, y;
+        int bit, tail;
+
+        /* 2^512 - 1 = 0x00, 0x00, 0xff^64 */
+        memset(in, 0, 66);
+        memset(in + 2, 0xff, 64);
+        CHECK(p521_fe_set_bytes_limit(&x, in) == 1);
+        memset(out, 0xaa, sizeof(out));
+        p521_fe_get_bytes(out, &x);
+        CHECK(memcmp(out, in, 66) == 0);
+
+        /* 2^512 = 0x00, 0x01, 0x00^64 */
+        memset(in, 0, 66);
+        in[1] = 0x01;
+        CHECK(p521_fe_set_bytes_limit(&y, in) == 1);
+        memset(out, 0xaa, sizeof(out));
+        p521_fe_get_bytes(out, &y);
+        CHECK(memcmp(out, in, 66) == 0);
+
+        /* (2^512 - 1) + 1 == 2^512 */
+        p521_fe_add_int(&x, 1);
+        p521_fe_normalize(&x);
+        CHECK(p521_fe_equal(&x, &y));
+
+        /* Any of bits 521..527 set must be rejected, on a zero tail and on a p - 1 tail. */
+        for (bit = 1; bit < 8; bit++) {
+            for (tail = 0; tail < 2; tail++) {
+                if (tail == 0) {
+                    memset(in, 0, 66);
+                    in[0] = (unsigned char)(1U << bit);
+                } else {
+                    memset(in, 0xff, 66);
+                    in[65] = 0xfe;
+                    in[0] = (unsigned char)(0x01U | (1U << bit));
+                }
+                CHECK(p521_fe_set_bytes_limit(&x, in) == 0);
+            }
+        }
+    }
 
     /* Deterministic non-square test: p = 2^521 - 1 == 3 (mod 4), so -1 is a non-square. */
     p521_fe_set_int(&a, 1);
