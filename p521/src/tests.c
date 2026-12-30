@@ -41,6 +41,26 @@ static void random_scalar_order_test(p521_scalar *num) {
     } while (overflow || p521_scalar_is_zero(num));
 }
 
+/* Returns 1 if x, once normalized, equals the small integer v (0..0xFFFF). */
+static int fe_equals_small(const p521_fe *x, unsigned int v) {
+    p521_fe t = *x;
+    unsigned char got[66], want[66];
+    p521_fe_normalize(&t);
+    p521_fe_get_bytes(got, &t);
+    memset(want, 0, sizeof(want));
+    want[64] = (unsigned char)(v >> 8);
+    want[65] = (unsigned char)(v & 0xff);
+    return memcmp(got, want, sizeof(got)) == 0;
+}
+
+/* Returns 1 if x and y are equal modulo p, regardless of their magnitudes. */
+static int fe_equiv(const p521_fe *x, const p521_fe *y) {
+    p521_fe tx = *x, ty = *y;
+    p521_fe_normalize(&tx);
+    p521_fe_normalize(&ty);
+    return p521_fe_equal(&tx, &ty);
+}
+
 static void run_field_tests(void) {
     size_t i;
     int iter;
@@ -236,6 +256,110 @@ static void run_field_tests(void) {
         CHECK(p521_fe_equal(&ix_ct, &ix_var));
         p521_fe_mul(&prod, &x, &ix_ct);
         CHECK(p521_fe_equal(&prod, &p521_fe_one));
+    }
+    /* 5. API edge cases: set_int/add_int range, negate at m = 31, normalize_weak at magnitude 32. */
+    {
+        p521_fe one, b31, b32w, neg, e;
+
+        p521_fe_set_int(&a, 0x7FFF);
+        CHECK(fe_equals_small(&a, 0x7FFF));
+        p521_fe_set_int(&a, 0);
+        CHECK(fe_equals_small(&a, 0));
+
+        p521_fe_set_int(&a, 5);
+        p521_fe_add_int(&a, 0);
+        CHECK(fe_equals_small(&a, 5));
+        p521_fe_set_int(&a, 0x7FFF);
+        p521_fe_add_int(&a, 0x7FFF);
+        CHECK(fe_equals_small(&a, 0xFFFE));
+
+        /* add_int on a magnitude-31 element (a multiple of p) yields magnitude 32. */
+        p521_fe_get_bounds(&b31, 31);
+        p521_fe_add_int(&b31, 0x7FFF);
+        CHECK(fe_equals_small(&b31, 0x7FFF));
+        p521_fe_get_bounds(&b31, 31);
+        p521_fe_add_int(&b31, 0);
+        CHECK(fe_equals_small(&b31, 0));
+        p521_fe_get_bounds(&b31, 31);
+        p521_fe_add_int(&b31, 1);
+        CHECK(fe_equals_small(&b31, 1));
+
+        /* negate with the maximum magnitude argument m = 31. */
+        p521_fe_set_int(&one, 1);
+        p521_fe_negate(&neg, &one, 31);
+        p521_fe_normalize(&neg);
+        p521_fe_add(&neg, &one);
+        CHECK(p521_fe_normalizes_to_zero(&neg));
+        p521_fe_set_int(&a, 0);
+        p521_fe_negate(&neg, &a, 31);
+        CHECK(p521_fe_normalizes_to_zero(&neg));
+
+        /* normalize_weak at magnitude 32: a multiple of p stays a multiple of p. */
+        p521_fe_get_bounds(&b32w, 32);
+        p521_fe_normalize_weak(&b32w);
+        CHECK(p521_fe_normalizes_to_zero(&b32w));
+
+        /* 64*p - 1 (magnitude 32), built as the negation of 1 with m = 31. */
+        p521_fe_negate(&neg, &one, 31);
+        p521_fe_normalize_weak(&neg);
+        p521_fe_add(&neg, &one);
+        CHECK(p521_fe_normalizes_to_zero(&neg));
+
+        /* 6. Aliased arguments and negate at m = 31 on random inputs. */
+        for (iter = 0; iter < g_count; iter++) {
+            random_fe(&a);
+            random_fe(&b);
+
+            /* add(&c, &c) */
+            c = a; p521_fe_add(&c, &c);
+            e = a; p521_fe_add(&e, &a);
+            CHECK(fe_equiv(&c, &e));
+
+            /* e = a - b computed without aliasing */
+            p521_fe_negate(&e, &b, 1);
+            p521_fe_add(&e, &a);
+
+            /* sub: out == a, out == b, out == a == b */
+            c = a; p521_fe_sub(&c, &c, &b, 1);
+            CHECK(fe_equiv(&c, &e));
+            c = b; p521_fe_sub(&c, &a, &c, 1);
+            CHECK(fe_equiv(&c, &e));
+            c = a; p521_fe_sub(&c, &c, &c, 1);
+            CHECK(p521_fe_normalizes_to_zero(&c));
+
+            /* sub2 computes a - 2b: adding b afterwards gives a - b */
+            c = a; p521_fe_sub2(&c, &c, &b, 1);
+            p521_fe_add(&c, &b);
+            CHECK(fe_equiv(&c, &e));
+            c = b; p521_fe_sub2(&c, &a, &c, 1);
+            p521_fe_add(&c, &b);
+            CHECK(fe_equiv(&c, &e));
+            c = a; p521_fe_sub2(&c, &c, &c, 1);
+            p521_fe_add(&c, &a);
+            CHECK(p521_fe_normalizes_to_zero(&c));
+
+            /* mul(&c, &c, &b) */
+            c = a; p521_fe_mul(&c, &c, &b);
+            p521_fe_mul(&d, &a, &b);
+            CHECK(fe_equiv(&c, &d));
+
+            /* inv and inv_var with r == x */
+            p521_fe_inv(&d, &a);
+            c = a; p521_fe_inv(&c, &c);
+            CHECK(fe_equiv(&c, &d));
+            c = a; p521_fe_inv_var(&c, &c);
+            CHECK(fe_equiv(&c, &d));
+
+            /* negate at m = 31, with and without a weak normalization */
+            p521_fe_negate(&c, &a, 31);
+            p521_fe_normalize(&c);
+            p521_fe_add(&c, &a);
+            CHECK(p521_fe_normalizes_to_zero(&c));
+            p521_fe_negate(&c, &a, 31);
+            p521_fe_normalize_weak(&c);
+            p521_fe_add(&c, &a);
+            CHECK(p521_fe_normalizes_to_zero(&c));
+        }
     }
     printf("  field tests passed.\n");
 }
