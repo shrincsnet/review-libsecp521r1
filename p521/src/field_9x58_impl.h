@@ -333,6 +333,15 @@ SECP256K1_INLINE static void p521_fe_impl_mul(p521_fe *r, const p521_fe *a, cons
 }
 
 SECP256K1_INLINE static void p521_fe_impl_sqr(p521_fe *r, const p521_fe *a) {
+#ifdef VERIFY
+    {
+        /* The squaring kernel computes a_i << 2, exact only for limbs < 2^62. */
+        int i;
+        for (i = 0; i < 9; i++) {
+            VERIFY_CHECK(a->n[i] < ((uint64_t)1 << 62));
+        }
+    }
+#endif
     p521_fe_sqr_inner(r->n, a->n);
 }
 

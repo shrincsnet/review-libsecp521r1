@@ -218,6 +218,8 @@ def emit_mul64():
     # ---- Native __int128 path ----
     out.append("/* Invariant: at contractual max input magnitude 8 (limbs <= 16*M, top <= 16*MTOP),")
     out.append(" * worst mul/sqr accumulator rows reach 15 * 2^124 = 93.75% of 2^128 (6.25% headroom).")
+    out.append(" * Squaring pre-shifts q_i = a_i << 2, which is exact only while every input limb is < 2^62;")
+    out.append(" * that tighter limit is asserted by p521_fe_impl_sqr in VERIFY builds.")
     out.append(" * Do not widen limb counts or input magnitude bounds without re-deriving check_bounds(). */")
     out.append("#if defined(SECP256K1_INT128_NATIVE)")
     out.append("static SECP256K1_INLINE void p521_fe_mul_inner(uint64_t *r, const uint64_t *a, const uint64_t *b) {")
