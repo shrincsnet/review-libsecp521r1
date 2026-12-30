@@ -60,6 +60,11 @@ static int p521_gej_eq_x_var(const p521_fe *x, const p521_gej *a);
 static void p521_gej_neg(p521_gej *r, const p521_gej *a);
 static int p521_gej_is_infinity(const p521_gej *a);
 static void p521_gej_double(p521_gej *r, const p521_gej *a);
+/* The optional rzr output of the _var functions below (may be NULL) is the ratio
+ * of the result's Z coordinate to a->z, i.e. r->z == a->z * rzr, whenever r is not
+ * infinity. If r is infinity because a + b == O, rzr is set to 0. If b is infinity,
+ * rzr is set to 1 and r == a. For double_var with a at infinity, rzr is 1.
+ * For add_var and add_ge_var, rzr must be NULL when a is infinity. */
 static void p521_gej_double_var(p521_gej *r, const p521_gej *a, p521_fe *rzr);
 static void p521_gej_add_var(p521_gej *r, const p521_gej *a, const p521_gej *b, p521_fe *rzr);
 static void p521_gej_add_ge(p521_gej *r, const p521_gej *a, const p521_ge *b);
