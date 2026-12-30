@@ -86,6 +86,15 @@ make bench                    # run tests, then apples-to-apples verify_bench & 
 bash ci/check_repro.sh        # verify SHA-256 vectors + bit-for-bit generator & table reproducibility
 ```
 
+**Windows clients:** this build produces only the static archive `libsecp521r1.a`.
+Code that includes `secp521r1.h` and links against it on Windows must be
+compiled with `-DSECP521R1_STATIC`; without it the header marks every public
+symbol `dllimport` and linking fails.
+
+**Static context:** callers that use `secp521r1_context_static` should call
+`secp521r1_selftest()` once before first use. It runs the library's built-in
+internal consistency checks.
+
 See [BENCHMARKING.md](BENCHMARKING.md) for performance details and
 [doc/GCP_SETUP.md](doc/GCP_SETUP.md) for ephemeral GCP Spot CI setup.
 
