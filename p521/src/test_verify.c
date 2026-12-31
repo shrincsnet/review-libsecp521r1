@@ -159,6 +159,103 @@ static void test_wycheproof_ecdh(const secp521r1_context *ctx) {
     printf("  Wycheproof ECDH: %d valid, %d invalid PASSED.\n", n_valid, n_invalid);
 }
 
+/* Schnorr edge cases: NULL aux_rand32 fallback, sk = n - 1, malformed signatures. */
+static void test_schnorr_edge_cases(const secp521r1_context *ctx) {
+    unsigned char sk3[66], sk5[66], skn1[66], n_be[66], n1_be[66], zero32[32];
+    unsigned char sig_null[132], sig_zero[132], pre_null[132], pre_zero[132], good[132], bad[132];
+    secp521r1_keypair kp3, kpn1;
+    secp521r1_pubkey pk3, pkn1, tp;
+    const unsigned char *msg = (const unsigned char *)"libp521";
+    int i;
+
+    memset(zero32, 0, sizeof(zero32));
+    set_small_be66(sk3, 3);
+    set_small_be66(sk5, 5);
+    CHECK(secp521r1_keypair_create(ctx, &kp3, sk3) == 1);
+    CHECK(secp521r1_keypair_pub(ctx, &pk3, &kp3) == 1);
+    CHECK(secp521r1_ec_pubkey_create(ctx, &tp, sk5) == 1);
+
+    /* NULL aux_rand32 must behave exactly like 32 zero bytes. */
+    CHECK(secp521r1_schnorrsig_sign(ctx, sig_null, msg, 7, &kp3, NULL) == 1);
+    CHECK(secp521r1_schnorrsig_sign(ctx, sig_zero, msg, 7, &kp3, zero32) == 1);
+    CHECK(memcmp(sig_null, sig_zero, 132) == 0);
+    CHECK(secp521r1_schnorrsig_verify(ctx, sig_null, msg, 7, &pk3) == 1);
+    CHECK(secp521r1_adaptor_presign(ctx, pre_null, msg, 7, &kp3, &tp, NULL) == 1);
+    CHECK(secp521r1_adaptor_presign(ctx, pre_zero, msg, 7, &kp3, &tp, zero32) == 1);
+    CHECK(memcmp(pre_null, pre_zero, 132) == 0);
+    CHECK(secp521r1_adaptor_preverify(ctx, pre_null, msg, 7, &pk3, &tp) == 1);
+
+    /* sk = n - 1 (leading byte 0x01) sign / verify round trip. */
+    set_small_be66(skn1, 1);
+    CHECK(secp521r1_ec_seckey_negate(ctx, skn1) == 1);
+    CHECK(skn1[0] == 0x01);
+    CHECK(secp521r1_keypair_create(ctx, &kpn1, skn1) == 1);
+    CHECK(secp521r1_keypair_pub(ctx, &pkn1, &kpn1) == 1);
+    CHECK(secp521r1_schnorrsig_sign(ctx, bad, msg, 7, &kpn1, NULL) == 1);
+    CHECK(secp521r1_schnorrsig_verify(ctx, bad, msg, 7, &pkn1) == 1);
+    CHECK(secp521r1_schnorrsig_verify(ctx, bad, msg, 7, &pk3) == 0);
+    CHECK(secp521r1_adaptor_presign(ctx, pre_null, msg, 7, &kpn1, &tp, NULL) == 1);
+    CHECK(secp521r1_adaptor_preverify(ctx, pre_null, msg, 7, &pkn1, &tp) == 1);
+
+    /* Malformed signature encodings must all be rejected. */
+    memcpy(good, sig_null, 132);
+    CHECK(secp521r1_schnorrsig_verify(ctx, good, msg, 7, &pk3) == 1);
+
+    /* Reserved bits set in the packed R. */
+    memcpy(bad, good, 132);
+    bad[0] |= 0x02;
+    CHECK(secp521r1_schnorrsig_verify(ctx, bad, msg, 7, &pk3) == 0);
+
+    /* R with x = p = 2^521 - 1. */
+    memcpy(bad, good, 132);
+    memset(bad, 0xff, 66);
+    bad[0] = 0x01;
+    CHECK(secp521r1_schnorrsig_verify(ctx, bad, msg, 7, &pk3) == 0);
+
+    /* Arbitrary small x values for R (off-curve or not the right nonce point). */
+    for (i = 1; i <= 8; i++) {
+        memcpy(bad, good, 132);
+        memset(bad, 0, 66);
+        bad[65] = (unsigned char)i;
+        CHECK(secp521r1_schnorrsig_verify(ctx, bad, msg, 7, &pk3) == 0);
+    }
+
+    /* s = n, s = n + 1 (n - 1 is the last byte 0x08, n ends in 0x09). */
+    memcpy(n1_be, skn1, 66);
+    CHECK(n1_be[65] == 0x08);
+    memcpy(n_be, n1_be, 66);
+    n_be[65] = 0x09;
+    memcpy(bad, good, 132);
+    memcpy(bad + 66, n_be, 66);
+    CHECK(secp521r1_schnorrsig_verify(ctx, bad, msg, 7, &pk3) == 0);
+    n_be[65] = 0x0a;
+    memcpy(bad + 66, n_be, 66);
+    CHECK(secp521r1_schnorrsig_verify(ctx, bad, msg, 7, &pk3) == 0);
+
+    /* High bit set in the first byte of s. */
+    memcpy(bad, good, 132);
+    bad[66] = 0x02;
+    CHECK(secp521r1_schnorrsig_verify(ctx, bad, msg, 7, &pk3) == 0);
+
+    /* s = 0 is in range but fails the verification equation. */
+    memcpy(bad, good, 132);
+    memset(bad + 66, 0, 66);
+    CHECK(secp521r1_schnorrsig_verify(ctx, bad, msg, 7, &pk3) == 0);
+
+    /* Zeroed (invalid) pubkey; use a context that counts illegal-argument calls. */
+    {
+        secp521r1_pubkey zpk;
+        int illegal = 0;
+        secp521r1_context *tmp_ctx = secp521r1_context_clone(ctx);
+        CHECK(tmp_ctx != NULL);
+        secp521r1_context_set_illegal_callback(tmp_ctx, counting_illegal_cb, &illegal);
+        memset(&zpk, 0, sizeof(zpk));
+        CHECK(secp521r1_schnorrsig_verify(tmp_ctx, good, msg, 7, &zpk) == 0);
+        secp521r1_context_destroy(tmp_ctx);
+    }
+    printf("  Schnorr edge cases (NULL aux, sk = n-1, malformed R/s/pubkey) PASSED.\n");
+}
+
 /* 3. Roasbeef libp521/v4 packed66 vectors (HD + Schnorr + Adaptor + MuSig2 x 4). */
 static void test_roasbeef_vectors(const secp521r1_context *ctx) {
     unsigned char seed[64], sk3[66], sk5[66], out146[146], id32[32], pk66[66];
@@ -458,6 +555,7 @@ static void test_roasbeef_vectors(const secp521r1_context *ctx) {
             CHECK(memcmp(extracted, adap_sk, 66) == 0);
         }
     }
+    test_schnorr_edge_cases(ctx);
     printf("  Roasbeef libp521/v4 packed66 (all 57 vectors: HD, Schnorr, Adaptor, MuSig2 x4) PASSED.\n");
 }
 
