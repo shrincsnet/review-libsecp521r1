@@ -27,12 +27,21 @@ static const p521_scalar p521_scalar_zero = {{0, 0, 0, 0, 0, 0, 0, 0, 0}};
 static void p521_scalar_clear(p521_scalar *r);
 static unsigned int p521_scalar_get_bits_limb32(const p521_scalar *a, unsigned int offset, unsigned int count);
 static unsigned int p521_scalar_get_bits_var(const p521_scalar *a, unsigned int offset, unsigned int count);
+/* Set a scalar from a 66-byte big-endian array, reduced modulo the group
+ * order n. If overflow is non-NULL it is set to 1 when a reduction happened
+ * and 0 otherwise. */
 static void p521_scalar_set_b66(p521_scalar *r, const unsigned char *bin, int *overflow);
 static void p521_scalar_set_b66_wide(p521_scalar *r, const unsigned char *bin);
+/* Like set_b66, but returns 1 only if the value is a valid secret key (in
+ * [1, n-1]) and 0 otherwise. On failure r must not be used as a key. */
 static int p521_scalar_set_b66_seckey(p521_scalar *r, const unsigned char *bin);
 static void p521_scalar_set_int(p521_scalar *r, unsigned int v);
 static void p521_scalar_get_b66(unsigned char *bin, const p521_scalar *a);
+/* r = a + b modulo n. Returns whether the addition overflowed (a reduction
+ * was needed). */
 static int p521_scalar_add(p521_scalar *r, const p521_scalar *a, const p521_scalar *b);
+/* Conditionally add 2^bit to r if flag is nonzero (constant time). The result
+ * must not overflow. */
 static void p521_scalar_cadd_bit(p521_scalar *r, unsigned int bit, int flag);
 static void p521_scalar_mul(p521_scalar *r, const p521_scalar *a, const p521_scalar *b);
 static int p521_scalar_shr_int(p521_scalar *r, int n);
@@ -42,9 +51,12 @@ static void p521_scalar_negate(p521_scalar *r, const p521_scalar *a);
 static int p521_scalar_is_zero(const p521_scalar *a);
 static int p521_scalar_is_one(const p521_scalar *a);
 static int p521_scalar_is_even(const p521_scalar *a);
+/* Returns 1 if a is larger than n/2, 0 otherwise. */
 static int p521_scalar_is_high(const p521_scalar *a);
 static int p521_scalar_cond_negate(p521_scalar *a, int flag);
 static int p521_scalar_eq(const p521_scalar *a, const p521_scalar *b);
+/* Constant-time conditional move: r = a if flag is 1, unchanged if flag is 0.
+ * flag must be 0 or 1. */
 static void p521_scalar_cmov(p521_scalar *r, const p521_scalar *a, int flag);
 static void p521_scalar_half(p521_scalar *r, const p521_scalar *a);
 
