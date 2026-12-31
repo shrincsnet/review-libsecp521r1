@@ -567,6 +567,101 @@ static void test_silentpayments(const secp521r1_context *ctx) {
         free(big_fos);
     }
 
+    /* scan_outputs must write found_outputs[k] by match counter k, not by tx position. */
+    {
+        secp521r1_silentpayments_found_output rfa, rfb;
+        secp521r1_silentpayments_found_output *rfos[2];
+        const secp521r1_pubkey *rev_outs[2];
+        uint32_t n_rev = 0;
+        rev_outs[0] = &out1; rev_outs[1] = &out0;
+        rfos[0] = &rfa; rfos[1] = &rfb;
+        CHECK(secp521r1_silentpayments_recipient_scan_outputs(ctx, rfos, &n_rev, rev_outs, 2, scan_sk, &ps, &spend_pk, sp_test_lookup, &lcache) == 1);
+        CHECK(n_rev == 2);
+        CHECK(rfa.found_with_label == 0 && rfb.found_with_label == 1);
+        CHECK(secp521r1_ec_pubkey_cmp(ctx, &rfa.output, &out0) == 0);
+        CHECK(secp521r1_ec_pubkey_cmp(ctx, &rfb.output, &out1) == 0);
+        CHECK(memcmp(rfa.tweak, fo0.tweak, 66) == 0);
+        CHECK(memcmp(rfb.tweak, fo1.tweak, 66) == 0);
+    }
+
+    /* Sender: recipient group limit (2323) accepted, 2324 rejected with cleanup. */
+    {
+        size_t n_lim = (size_t)SECP521R1_SILENTPAYMENTS_RECIPIENT_GROUP_LIMIT + 1;
+        size_t li;
+        secp521r1_silentpayments_recipient *lim_recs = (secp521r1_silentpayments_recipient *)malloc(n_lim * sizeof(*lim_recs));
+        const secp521r1_silentpayments_recipient **lim_ptrs = (const secp521r1_silentpayments_recipient **)malloc(n_lim * sizeof(*lim_ptrs));
+        secp521r1_pubkey *lim_outs = (secp521r1_pubkey *)malloc(n_lim * sizeof(*lim_outs));
+        secp521r1_pubkey **lim_out_ptrs = (secp521r1_pubkey **)malloc(n_lim * sizeof(*lim_out_ptrs));
+        secp521r1_pubkey zero_pk;
+        CHECK(lim_recs != NULL && lim_ptrs != NULL && lim_outs != NULL && lim_out_ptrs != NULL);
+        memset(&zero_pk, 0, sizeof(zero_pk));
+        for (li = 0; li < n_lim; li++) {
+            lim_recs[li].scan_pubkey = scan_pk;
+            lim_recs[li].spend_pubkey = spend_pk;
+            lim_recs[li].index = li;
+            lim_ptrs[li] = &lim_recs[li];
+            lim_out_ptrs[li] = &lim_outs[li];
+        }
+        /* Exactly at the limit: succeeds. */
+        CHECK(secp521r1_silentpayments_sender_create_outputs(ctx, lim_out_ptrs, lim_ptrs, n_lim - 1, outpoint, NULL, 0, sks, 1) == 1);
+        for (li = 0; li < n_lim - 1; li++) {
+            CHECK(lim_ptrs[li] == &lim_recs[li]);
+        }
+        CHECK(secp521r1_ec_pubkey_cmp(ctx, &lim_outs[0], &lim_outs[1]) != 0);
+        CHECK(secp521r1_ec_pubkey_cmp(ctx, &lim_outs[0], &lim_outs[n_lim - 2]) != 0);
+        /* One over the limit: fails, outputs zeroed, order restored. */
+        CHECK(secp521r1_silentpayments_sender_create_outputs(ctx, lim_out_ptrs, lim_ptrs, n_lim, outpoint, NULL, 0, sks, 1) == 0);
+        for (li = 0; li < n_lim; li++) {
+            CHECK(lim_ptrs[li] == &lim_recs[li]);
+            CHECK(memcmp(&lim_outs[li], &zero_pk, sizeof(zero_pk)) == 0);
+        }
+        free(lim_recs);
+        free((void *)lim_ptrs);
+        free(lim_outs);
+        free(lim_out_ptrs);
+    }
+
+    /* Sender: multiple scan-key groups exercise sorting and order restoration. */
+    {
+        unsigned char scan_sk2[66];
+        secp521r1_pubkey scan_pk2, mo[3];
+        secp521r1_pubkey *mo_ptrs[3];
+        secp521r1_silentpayments_recipient mr[3];
+        const secp521r1_silentpayments_recipient *mrp[3];
+        const secp521r1_pubkey *m_tx[3];
+        const secp521r1_pubkey *m_inp[1];
+        secp521r1_silentpayments_prevouts_summary mps;
+        secp521r1_silentpayments_found_output mf[3];
+        secp521r1_silentpayments_found_output *mfp[3];
+        uint32_t n_mf = 0;
+        size_t mi;
+        set_small_be66(scan_sk2, 0x55555U);
+        CHECK(secp521r1_ec_pubkey_create(ctx, &scan_pk2, scan_sk2) == 1);
+        mr[0].scan_pubkey = scan_pk;  mr[0].spend_pubkey = spend_pk; mr[0].index = 0;
+        mr[1].scan_pubkey = scan_pk2; mr[1].spend_pubkey = spend_pk; mr[1].index = 1;
+        mr[2].scan_pubkey = scan_pk;  mr[2].spend_pubkey = spend_pk; mr[2].index = 2;
+        for (mi = 0; mi < 3; mi++) {
+            mrp[mi] = &mr[mi];
+            mo_ptrs[mi] = &mo[mi];
+            m_tx[mi] = &mo[mi];
+            mfp[mi] = &mf[mi];
+        }
+        CHECK(secp521r1_silentpayments_sender_create_outputs(ctx, mo_ptrs, mrp, 3, outpoint, NULL, 0, sks, 1) == 1);
+        for (mi = 0; mi < 3; mi++) {
+            CHECK(mrp[mi] == &mr[mi]);
+        }
+        CHECK(secp521r1_ec_pubkey_cmp(ctx, &mo[0], &mo[1]) != 0);
+        CHECK(secp521r1_ec_pubkey_cmp(ctx, &mo[0], &mo[2]) != 0);
+        CHECK(secp521r1_ec_pubkey_cmp(ctx, &mo[1], &mo[2]) != 0);
+        /* Recipient with scan_pk finds outputs 0 (k=0) and 2 (k=1). */
+        m_inp[0] = &pk_in1;
+        CHECK(secp521r1_silentpayments_recipient_prevouts_summary_create(ctx, &mps, outpoint, m_inp, 1) == 1);
+        CHECK(secp521r1_silentpayments_recipient_scan_outputs(ctx, mfp, &n_mf, m_tx, 3, scan_sk, &mps, &spend_pk, NULL, NULL) == 1);
+        CHECK(n_mf == 2);
+        CHECK(secp521r1_ec_pubkey_cmp(ctx, &mf[0].output, &mo[0]) == 0);
+        CHECK(secp521r1_ec_pubkey_cmp(ctx, &mf[1].output, &mo[2]) == 0);
+    }
+
     /* Corrupted / tampered prevouts_summary MUST return 0 safely (no abort!). */
     bad_ps = ps; bad_ps.data[0] ^= 1;
     CHECK(secp521r1_silentpayments_recipient_scan_outputs(ctx, fos, &n_found, tx_outs, 2, scan_sk, &bad_ps, &spend_pk, NULL, NULL) == 0);
