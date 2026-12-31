@@ -24,7 +24,7 @@ extern "C" {
  *    - Prevouts summaries accept a single array of secp521r1_pubkey pointers.
  *    - Domain-separated scalar hashes use libp521/v4 length-framed SHAKE256
  *      D(66, tag, ...) with top 7 bits cleared (h[0] &= 0x01) and rejection
- *      if 0 or >= n (rejection probability (2^521 - n) / 2^521 < 2^-260),
+ *      if 0 or >= n (rejection probability (2^521 - n + 1) / 2^521 < 2^-260),
  *      under tags:
  *        "sp/inputs"
  *        "sp/sharedsecret"
@@ -57,6 +57,11 @@ typedef struct secp521r1_silentpayments_recipient {
  *  Returns: 1 if creation of outputs was successful.
  *           0 on failure (invalid secret key, group size > limit, zero sum,
  *             degenerate hash/output, or illegal argument).
+ *
+ *  The seckeys and then the keypairs are processed in order, and processing
+ *  stops at the first invalid entry: later entries and output creation are
+ *  skipped, and the work done before failing depends on the position of the
+ *  invalid entry. On failure no index of the offending entry is returned.
  *
  *  Args:                ctx: pointer to a context object
  *                            (not secp521r1_context_static).
