@@ -271,6 +271,48 @@ static void test_roasbeef_vectors(const secp521r1_context *ctx) {
         CHECK(secp521r1_schnorrsig_verify(ctx, sig132, (const unsigned char *)"libp521", 7, &pk3) == 1);
         CHECK(secp521r1_adaptor_extract(ctx, extracted, sig132, presig132, &tp_odd) == 1);
         CHECK(memcmp(extracted, p521_rv_adaptor_odd_secret, 66) == 0);
+
+        /* Rejection, output zeroing and empty-message handling for Schnorr signing and adaptor presigning. */
+        {
+            secp521r1_context *neg_ctx = secp521r1_context_clone(ctx);
+            int neg_illegal = 0;
+            secp521r1_keypair bad_kp;
+            secp521r1_pubkey bad_pt;
+            unsigned char out_buf[132], zero132[132];
+
+            CHECK(neg_ctx != NULL);
+            secp521r1_context_set_illegal_callback(neg_ctx, counting_illegal_cb, &neg_illegal);
+            memset(zero132, 0, sizeof(zero132));
+            memset(&bad_kp, 0, sizeof(bad_kp));
+            memset(&bad_pt, 0, sizeof(bad_pt));
+
+            /* Zeroed keypair: signing fails and the output is zeroed. */
+            memset(out_buf, 0xa5, sizeof(out_buf));
+            CHECK(secp521r1_schnorrsig_sign(neg_ctx, out_buf, (const unsigned char *)"libp521", 7, &bad_kp, aux32) == 0);
+            CHECK(memcmp(out_buf, zero132, sizeof(out_buf)) == 0);
+
+            /* Zeroed keypair: presigning fails and the output is zeroed. */
+            memset(out_buf, 0xa5, sizeof(out_buf));
+            CHECK(secp521r1_adaptor_presign(neg_ctx, out_buf, (const unsigned char *)"libp521", 7, &bad_kp, &tp_even, aux32) == 0);
+            CHECK(memcmp(out_buf, zero132, sizeof(out_buf)) == 0);
+
+            /* Invalid adaptor point: presigning fails and the output is zeroed. */
+            memset(out_buf, 0xa5, sizeof(out_buf));
+            CHECK(secp521r1_adaptor_presign(neg_ctx, out_buf, (const unsigned char *)"libp521", 7, &kp3, &bad_pt, aux32) == 0);
+            CHECK(memcmp(out_buf, zero132, sizeof(out_buf)) == 0);
+
+            /* NULL message with non-zero length is rejected. */
+            CHECK(secp521r1_schnorrsig_sign(neg_ctx, out_buf, NULL, 1, &kp3, aux32) == 0);
+            CHECK(secp521r1_adaptor_presign(neg_ctx, out_buf, NULL, 1, &kp3, &tp_even, aux32) == 0);
+
+            /* Empty message (NULL, 0) signs and verifies. */
+            CHECK(secp521r1_schnorrsig_sign(neg_ctx, out_buf, NULL, 0, &kp3, aux32) == 1);
+            CHECK(secp521r1_schnorrsig_verify(ctx, out_buf, (const unsigned char *)"", 0, &pk3) == 1);
+            CHECK(secp521r1_adaptor_presign(neg_ctx, out_buf, NULL, 0, &kp3, &tp_even, aux32) == 1);
+            CHECK(secp521r1_adaptor_preverify(ctx, out_buf, (const unsigned char *)"", 0, &pk3, &tp_even) == 1);
+
+            secp521r1_context_destroy(neg_ctx);
+        }
     }
 
     /* 3c. MuSig2 all 4 Roasbeef transcripts (shake256, session, preprocess, tweaked) */
