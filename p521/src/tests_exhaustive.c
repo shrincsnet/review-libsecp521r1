@@ -168,6 +168,65 @@ static void test_ecmult_multi_scratch(const secp521r1_context *ctx) {
     secp521r1_scratch_space_destroy(ctx, sc_full);
 }
 
+struct ex_alias_data {
+    const p521_scalar *scs;
+    const p521_ge *pts;
+    p521_scalar *victim;
+};
+
+/* Callback that zeroes the scalar the caller passed as inp_g_sc. */
+static int ex_alias_cb(p521_scalar *sc, p521_ge *pt, size_t idx, void *data) {
+    const struct ex_alias_data *d = (const struct ex_alias_data *)data;
+    *sc = d->scs[idx];
+    *pt = d->pts[idx];
+    p521_scalar_set_int(d->victim, 0);
+    return 1;
+}
+
+static void test_ecmult_multi_aliased_g(const secp521r1_context *ctx) {
+    p521_scalar scs[3], g_sc, victim;
+    p521_ge pts[3];
+    p521_gej ref, term, got_null, got_full;
+    secp521r1_scratch_space *sc_full;
+    struct ex_alias_data cbdata;
+    size_t i, full_size;
+
+    for (i = 0; i < 3; i++) {
+        p521_gej pj;
+        p521_scalar k;
+        p521_scalar_set_int(&k, (unsigned int)(i + 2));
+        p521_ecmult_gen(&ctx->ecmult_gen_ctx, &pj, &k);
+        p521_ge_set_gej_var(&pts[i], &pj);
+        p521_scalar_set_int(&scs[i], (unsigned int)(7 + 4 * i));
+    }
+    p521_scalar_set_int(&g_sc, 12345U);
+
+    gej_mul_simple_ex(&ref, &p521_ge_const_g, &g_sc);
+    for (i = 0; i < 3; i++) {
+        gej_mul_simple_ex(&term, &pts[i], &scs[i]);
+        p521_gej_add_var(&ref, &ref, &term, NULL);
+    }
+
+    full_size = (size_t)ECMULT_TABLE_SIZE_A * sizeof(p521_fe) + 4 * p521_strauss_per_point_bytes()
+        + P521_STRAUSS_SCRATCH_OBJECTS * 16 + 1024;
+    sc_full = secp521r1_scratch_space_create(ctx, full_size);
+    CHECK(sc_full != NULL);
+    CHECK(p521_strauss_max_points(&ctx->error_callback, sc_full) >= 3);
+
+    cbdata.scs = scs;
+    cbdata.pts = pts;
+    cbdata.victim = &victim;
+
+    victim = g_sc;
+    CHECK(p521_ecmult_multi_var(&ctx->error_callback, NULL, &got_null, &victim, ex_alias_cb, &cbdata, 3) == 1);
+    victim = g_sc;
+    CHECK(p521_ecmult_multi_var(&ctx->error_callback, sc_full, &got_full, &victim, ex_alias_cb, &cbdata, 3) == 1);
+    CHECK(p521_gej_eq_var(&got_null, &ref));
+    CHECK(p521_gej_eq_var(&got_full, &ref));
+
+    secp521r1_scratch_space_destroy(ctx, sc_full);
+}
+
 int main(void) {
     secp521r1_context *ctx;
     p521_ge pts[65];
@@ -314,6 +373,7 @@ int main(void) {
     }
 
     test_ecmult_multi_scratch(ctx);
+    test_ecmult_multi_aliased_g(ctx);
 
     secp521r1_context_destroy(ctx);
     printf("FULL-ORDER EXHAUSTIVE TESTS PASSED.\n");

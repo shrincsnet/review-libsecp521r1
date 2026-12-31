@@ -494,7 +494,16 @@ static void p521_ecmult_verify_antipa(p521_gej *r,
 static int p521_ecmult_multi_simple_var(p521_gej *r, const p521_scalar *inp_g_sc, p521_ecmult_multi_callback cb, void *cbdata, size_t n) {
     size_t i;
     p521_gej acc;
-    const p521_scalar *g_sc = (inp_g_sc != NULL && !p521_scalar_is_zero(inp_g_sc)) ? inp_g_sc : NULL;
+    p521_scalar g_local;
+    const p521_scalar *g_sc = NULL;
+
+    /* Snapshot the generator scalar before any callback runs, so a callback that
+     * mutates the memory behind inp_g_sc cannot change the result (the batched
+     * path also evaluates inp_g_sc * G before invoking the callback). */
+    if (inp_g_sc != NULL && !p521_scalar_is_zero(inp_g_sc)) {
+        g_local = *inp_g_sc;
+        g_sc = &g_local;
+    }
 
     p521_gej_set_infinity(&acc);
 
