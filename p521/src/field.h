@@ -8,6 +8,10 @@
 #define P521_FIELD_H
 
 #include "util.h"
+#if defined(SECP256K1_WIDEMUL_INT128) && defined(SECP256K1_WIDEMUL_INT64)
+#error "SECP256K1_WIDEMUL_INT128 and SECP256K1_WIDEMUL_INT64 must not both be defined"
+#endif
+
 #include "curves/secp521r1.h"
 
 /* Generic interface for p521_fe representing elements of F_p where
