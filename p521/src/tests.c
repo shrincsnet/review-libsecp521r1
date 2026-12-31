@@ -237,6 +237,38 @@ static void run_field_tests(void) {
         p521_fe_mul(&prod, &x, &ix_ct);
         CHECK(p521_fe_equal(&prod, &p521_fe_one));
     }
+    /* 1c. Values below p whose lower 20 limbs are all ones but whose top limb is
+     * smaller than its maximum. Normalization must leave them unchanged; this
+     * guards the top-limb comparison against p in normalize / normalize_var. */
+    {
+        unsigned char top[3][66];
+        int k;
+        /* 2^500 - 1 */
+        memset(top[0], 0xff, 66);
+        memset(top[0], 0x00, 3);
+        top[0][3] = 0x0f;
+        /* 2^520 + 2^500 - 1 */
+        memset(top[1], 0xff, 66);
+        top[1][0] = 0x01;
+        top[1][1] = 0x00;
+        top[1][2] = 0x00;
+        top[1][3] = 0x0f;
+        /* 2^521 - 1 - 2^500 */
+        memset(top[2], 0xff, 66);
+        top[2][0] = 0x01;
+        top[2][3] = 0xef;
+        for (k = 0; k < 3; k++) {
+            CHECK(p521_fe_set_bytes_limit(&a, top[k]) == 1);
+            c = a;
+            p521_fe_normalize(&c);
+            p521_fe_get_bytes(buf, &c);
+            CHECK(memcmp(buf, top[k], 66) == 0);
+            d = a;
+            p521_fe_normalize_var(&d);
+            p521_fe_get_bytes(buf, &d);
+            CHECK(memcmp(buf, top[k], 66) == 0);
+        }
+    }
     printf("  field tests passed.\n");
 }
 
