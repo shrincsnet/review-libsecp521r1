@@ -321,6 +321,11 @@ static void run_scalar_tests(void) {
         p521_scalar_add(&c, &b, &b);
         CHECK(p521_scalar_eq(&a, &c));
 
+        /* set_b66 on 0x02||0^65 must flag overflow and give the same residue as the wide path. */
+        p521_scalar_set_b66(&w0, buf, &ov);
+        CHECK(ov == 1);
+        CHECK(p521_scalar_eq(&w0, &a));
+
         /* 0xff^66 = 2^528 - 1 == 128*(2^521 mod n) - 1 (mod n). */
         memset(buf, 0xff, 66);
         p521_scalar_set_b66(&a, buf, &ov);
@@ -333,6 +338,28 @@ static void run_scalar_tests(void) {
             p521_scalar_mul(&prod, &c, &s128);
             p521_scalar_add(&prod, &prod, &n_minus_1);
             CHECK(p521_scalar_eq(&b, &prod));
+        }
+
+        /* Exact multiples k*n (k = 2, 3, 127, 128) fit in 66 bytes and must reduce to zero. */
+        {
+            static const unsigned int ks[4] = { 2U, 3U, 127U, 128U };
+            unsigned char nbuf[66], kn[66];
+            p521_scalar x;
+            size_t ki;
+            p521_scalar_get_b66(nbuf, &n_minus_1);
+            nbuf[65] += 1; /* n = (n - 1) + 1 */
+            for (ki = 0; ki < 4; ki++) {
+                unsigned int carry = 0;
+                int j;
+                for (j = 65; j >= 0; j--) {
+                    unsigned int t = (unsigned int)nbuf[j] * ks[ki] + carry;
+                    kn[j] = (unsigned char)(t & 0xffU);
+                    carry = t >> 8;
+                }
+                CHECK(carry == 0);
+                p521_scalar_set_b66_wide(&x, kn);
+                CHECK(p521_scalar_is_zero(&x));
+            }
         }
 
         /* scalar_cadd_bit and scalar_shr_int exact checks. */
