@@ -373,7 +373,8 @@ def check_all() -> None:
     assert P.bit_length() == 521 and N.bit_length() == 521
     assert P % 4 == 3
     assert is_on_curve(G)
-    assert point_mul(G, N) is None
+    # point_mul reduces k mod N, so N*G cannot be tested directly; (N-1)*G + G must be infinity.
+    assert point_add(point_mul(G, N - 1), G) is None
     # Verify x = 0 IS a valid finite point on P-521 (0x00^66 decodes!).
     pt0 = decode_packed(b"\x00" * SIZE)
     assert pt0 is not None and pt0[0] == 0 and (pt0[1] & 1) == 0 and is_on_curve(pt0)
@@ -423,6 +424,7 @@ def check_all() -> None:
     assert sig3 == v["signature"]
 
     # session.txt, preprocess.txt, tweaked.txt: MuSig2
+    sessions = []
     for fname, mode in [("session.txt", "bound"), ("preprocess.txt", "pre"), ("tweaked.txt", "tweaked")]:
         mv = load_kv(fname)
         da, db = 3, 5
@@ -432,6 +434,7 @@ def check_all() -> None:
         Q = point_add(Q0, point_mul(G, tweak_sum)) if tweak_sum else Q0
         Q_enc = encode_packed(Q)
         assert Q_enc == mv["aggregate"], f"{fname} aggregate mismatch"
+        sessions.append(mv)
 
         msg = b"\x00" * 31 + b"\x01"
         if mode == "bound":
@@ -470,6 +473,37 @@ def check_all() -> None:
         assert comb == mv["combined"], f"{fname} combined mismatch"
         assert schnorr_verify(Q_enc, msg, comb)
 
+    # shake256.txt MuSig2 entries must equal a session that was independently recomputed above.
+    musig_keys = ["aggregate", "nonceA", "nonceB", "shareA", "shareB", "combined"]
+    assert all(k in v for k in musig_keys)
+    assert any(all(v[k] == sm[k] for k in musig_keys) for sm in sessions), "shake256.txt MuSig2 mismatch"
+
+    # hd.txt: input framing, 130-byte stream, 66-byte scalar, id linkage, and 146-byte serializations.
+    hv = load_kv("hd.txt")
+    assert len(hv) == 18
+    hd_idx = (1 << 31) + 7
+    hd_nodes = [
+        ("hd/master", "hd/master", [seed], md, mcc, 0, 0),
+        ("hd/hardened", "hd/hardened", [mcc, be66(md), struct.pack(">I", hd_idx)], hd_d, hd_cc, 1, hd_idx),
+        ("hd/normal", "hd/normal", [hd_cc, encode_packed(point_mul(G, hd_d)), struct.pack(">I", 42)], ch_d, ch_cc, 2, 42),
+    ]
+    parent_fp = b"\x00" * 4
+    for prefix, label, parts, node_d, node_cc, depth, index in hd_nodes:
+        framed = _frame(b"libp521/v4") + _frame(b"SHAKE256") + _frame(label.encode("ascii"))
+        framed += struct.pack(">Q", 130) + b"".join(_frame(p) for p in parts)
+        assert framed == hv[f"{prefix}.input"], f"{prefix} input mismatch"
+        stream = derive(130, label, parts)
+        assert len(stream) == 130 and stream == hv[f"{prefix}.stream"], f"{prefix} stream mismatch"
+        scalar = be66(int_from_be(stream[:SIZE]) % N)
+        assert scalar == hv[f"{prefix}.scalar"], f"{prefix} scalar mismatch"
+        assert stream[SIZE:] == node_cc, f"{prefix} chain code mismatch"
+        node_id = hv[f"{prefix}.id"]
+        assert len(node_id) == 32
+        for kind, name, key in ((0, "private", be66(node_d)), (1, "public", encode_packed(point_mul(G, node_d)))):
+            blob = b"P521" + bytes([4, 1, kind, depth]) + parent_fp + struct.pack(">I", index) + node_cc + key
+            assert len(blob) == 146 and blob == hv[f"{prefix}.{name}"], f"{prefix} {name} mismatch"
+        parent_fp = node_id[:4]
+
     # adaptor.txt
     av = load_kv("adaptor.txt")
     assert pk3 == av["public"]
@@ -485,7 +519,7 @@ def check_all() -> None:
         assert schnorr_verify(pk3, b"libp521", sig)
         assert be66((int_from_be(sig[SIZE:]) - z) % N) == av[f"{prefix}.secret"]
 
-    print("secp521r1: ALL curve, SWU, HD, Schnorr, MuSig2, and Adaptor checks MATCH Roasbeef packed66 vectors bit-for-bit!")
+    print("secp521r1: curve and SWU self-checks passed; shake256, hd, session, preprocess, tweaked, and adaptor vectors MATCH Roasbeef packed66 bit-for-bit!")
 
 
 if __name__ == "__main__":
