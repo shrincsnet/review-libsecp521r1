@@ -66,6 +66,83 @@ static void hex_to_bytes(unsigned char *out, const char *hex, size_t len) {
     }
 }
 
+/* Allocation counting for the zero-heap-allocation check. Only enabled on glibc
+ * without AddressSanitizer, where the test binary can safely interpose the
+ * malloc family and forward to glibc's internal allocator. */
+#if defined(__has_feature)
+# if __has_feature(address_sanitizer)
+#  define SECP521R1_TEST_NO_ALLOC_HOOK 1
+# endif
+#endif
+#if defined(__GLIBC__) && !defined(__SANITIZE_ADDRESS__) && !defined(SECP521R1_TEST_NO_ALLOC_HOOK)
+# define P521_TEST_ALLOC_HOOK 1
+extern void *__libc_malloc(size_t n);
+extern void *__libc_calloc(size_t n, size_t sz);
+extern void *__libc_realloc(void *p, size_t n);
+extern void __libc_free(void *p);
+
+static volatile unsigned long p521_test_alloc_count = 0;
+static volatile int p521_test_alloc_counting = 0;
+
+void *malloc(size_t n) {
+    if (p521_test_alloc_counting) p521_test_alloc_count++;
+    return __libc_malloc(n);
+}
+
+void *calloc(size_t n, size_t sz) {
+    if (p521_test_alloc_counting) p521_test_alloc_count++;
+    return __libc_calloc(n, sz);
+}
+
+void *realloc(void *p, size_t n) {
+    if (p521_test_alloc_counting) p521_test_alloc_count++;
+    return __libc_realloc(p, n);
+}
+
+void free(void *p) {
+    __libc_free(p);
+}
+#endif
+
+/* 0. Creating a context in caller-provided memory must not touch the heap. */
+static void test_prealloc_no_heap(void) {
+#ifdef P521_TEST_ALLOC_HOOK
+    static union {
+        long double ld;
+        double d;
+        void *p;
+        long l;
+        unsigned char buf[4096];
+    } storage;
+    size_t sz;
+    secp521r1_context *c;
+    unsigned long before, after;
+
+    sz = secp521r1_context_preallocated_size(SECP521R1_CONTEXT_NONE);
+    CHECK(sz > 0 && sz <= sizeof(storage.buf));
+
+    p521_test_alloc_counting = 1;
+    before = p521_test_alloc_count;
+    c = secp521r1_context_preallocated_create(storage.buf, SECP521R1_CONTEXT_NONE);
+    after = p521_test_alloc_count;
+    p521_test_alloc_counting = 0;
+    CHECK(c != NULL);
+    CHECK(after == before);
+    secp521r1_context_preallocated_destroy(c);
+
+    /* Positive control: ordinary creation must be seen by the counter. */
+    p521_test_alloc_counting = 1;
+    before = p521_test_alloc_count;
+    c = secp521r1_context_create(SECP521R1_CONTEXT_NONE);
+    after = p521_test_alloc_count;
+    p521_test_alloc_counting = 0;
+    CHECK(c != NULL);
+    CHECK(after > before);
+    secp521r1_context_destroy(c);
+    printf("  Preallocated context creation: zero heap allocations PASSED.\n");
+#endif
+}
+
 /* 1. Wycheproof P-521 ECDSA SHA-512 (all 542 vectors). */
 static void test_wycheproof_ecdsa(const secp521r1_context *ctx) {
     size_t i;
@@ -103,6 +180,7 @@ static void test_wycheproof_ecdsa(const secp521r1_context *ctx) {
             n_invalid++;
         }
     }
+    test_prealloc_no_heap();
     printf("  Wycheproof ECDSA SHA-512: %d valid (%d high-s normalized), %d invalid PASSED.\n",
            n_valid, n_highs, n_invalid);
 }
