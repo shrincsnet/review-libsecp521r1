@@ -513,6 +513,127 @@ static void test_silentpayments(const secp521r1_context *ctx) {
     CHECK(memcmp(&lbl, &lbl2, sizeof(lbl)) == 0);
     CHECK(secp521r1_silentpayments_recipient_create_labeled_spend_pubkey(ctx, &labeled_spend_pk, &spend_pk, &lbl) == 1);
 
+    /* Negative tests for label_serialize and create_labeled_spend_pubkey. */
+    {
+        int illegal_cnt = 0;
+        secp521r1_context *neg_ctx = secp521r1_context_clone(ctx);
+        secp521r1_silentpayments_label bad_lbl;
+        secp521r1_pubkey neg_out, zero_pk, neg_spend_pk;
+        unsigned char out66[66], zero66[66], neg_ser[66];
+
+        CHECK(neg_ctx != NULL);
+        secp521r1_context_set_illegal_callback(neg_ctx, counting_illegal_cb, &illegal_cnt);
+        memset(zero66, 0, sizeof(zero66));
+        memset(&zero_pk, 0, sizeof(zero_pk));
+
+        /* label_serialize rejects a label with bad magic bytes. */
+        bad_lbl = lbl;
+        bad_lbl.data[0] ^= 1;
+        memset(out66, 0xff, sizeof(out66));
+        CHECK(secp521r1_silentpayments_recipient_label_serialize(neg_ctx, out66, &bad_lbl) == 0);
+        CHECK(illegal_cnt == 1);
+        CHECK(memcmp(out66, zero66, 66) == 0);
+
+        /* create_labeled_spend_pubkey rejects bad magic. */
+        CHECK(secp521r1_silentpayments_recipient_create_labeled_spend_pubkey(neg_ctx, &neg_out, &spend_pk, &bad_lbl) == 0);
+        CHECK(illegal_cnt == 2);
+        CHECK(memcmp(&neg_out, &zero_pk, sizeof(neg_out)) == 0);
+
+        /* ... rejects a label whose y coordinate is zero. */
+        bad_lbl = lbl;
+        memset(bad_lbl.data + 4 + 66, 0, 66);
+        CHECK(secp521r1_silentpayments_recipient_create_labeled_spend_pubkey(neg_ctx, &neg_out, &spend_pk, &bad_lbl) == 0);
+        CHECK(illegal_cnt == 3);
+        CHECK(memcmp(&neg_out, &zero_pk, sizeof(neg_out)) == 0);
+
+        /* ... rejects an off-curve label. */
+        bad_lbl = lbl;
+        bad_lbl.data[4 + 131] ^= 1;
+        CHECK(secp521r1_silentpayments_recipient_create_labeled_spend_pubkey(neg_ctx, &neg_out, &spend_pk, &bad_lbl) == 0);
+        CHECK(illegal_cnt == 4);
+        CHECK(memcmp(&neg_out, &zero_pk, sizeof(neg_out)) == 0);
+
+        /* ... rejects an all-zero (invalid) spend pubkey. */
+        CHECK(secp521r1_silentpayments_recipient_create_labeled_spend_pubkey(neg_ctx, &neg_out, &zero_pk, &lbl) == 0);
+        CHECK(memcmp(&neg_out, &zero_pk, sizeof(neg_out)) == 0);
+        secp521r1_context_destroy(neg_ctx);
+
+        /* B_spend + label == O: use B_spend = -label (flip the y-parity bit of the packed form). */
+        memcpy(neg_ser, lcache.label_ser, 66);
+        neg_ser[0] ^= 0x80;
+        CHECK(secp521r1_ec_pubkey_parse(ctx, &neg_spend_pk, neg_ser, 66) == 1);
+        CHECK(secp521r1_silentpayments_recipient_create_labeled_spend_pubkey(ctx, &neg_out, &neg_spend_pk, &lbl) == 0);
+        CHECK(memcmp(&neg_out, &zero_pk, sizeof(neg_out)) == 0);
+    }
+
+    /* Sender with three recipients over two scan keys in interleaved order:
+     * the counter k must restart at 0 for the second scan key. */
+    {
+        unsigned char m_scan_sk2[66], m_spend_sk2[66], m_sp[66];
+        secp521r1_pubkey m_scan_pk2, m_spend_pk2, m_chk;
+        secp521r1_pubkey m_o[3];
+        secp521r1_pubkey *m_outs[3];
+        secp521r1_silentpayments_recipient m_r[3];
+        const secp521r1_silentpayments_recipient *m_recs[3];
+        const unsigned char *m_sks[1];
+        const secp521r1_keypair *m_kps[1];
+        const secp521r1_pubkey *m_inp[2];
+        const secp521r1_pubkey *m_tx[3];
+        secp521r1_silentpayments_prevouts_summary m_ps;
+        secp521r1_silentpayments_found_output m_fo[3];
+        secp521r1_silentpayments_found_output *m_fos[3];
+        uint32_t m_nf = 0;
+        size_t mi;
+
+        set_small_be66(m_scan_sk2, 0x55555U);
+        set_small_be66(m_spend_sk2, 0x66666U);
+        CHECK(secp521r1_ec_pubkey_create(ctx, &m_scan_pk2, m_scan_sk2) == 1);
+        CHECK(secp521r1_ec_pubkey_create(ctx, &m_spend_pk2, m_spend_sk2) == 1);
+
+        /* index 0: scan key 1, index 1: scan key 2, index 2: scan key 1 */
+        m_r[0].scan_pubkey = scan_pk;    m_r[0].spend_pubkey = spend_pk;     m_r[0].index = 0;
+        m_r[1].scan_pubkey = m_scan_pk2; m_r[1].spend_pubkey = m_spend_pk2;  m_r[1].index = 1;
+        m_r[2].scan_pubkey = scan_pk;    m_r[2].spend_pubkey = spend_pk;     m_r[2].index = 2;
+        for (mi = 0; mi < 3; mi++) {
+            m_recs[mi] = &m_r[mi];
+            m_outs[mi] = &m_o[mi];
+        }
+        m_sks[0] = sk_in1;
+        m_kps[0] = &kp_in2;
+        CHECK(secp521r1_silentpayments_sender_create_outputs(ctx, m_outs, m_recs, 3, outpoint, m_kps, 1, m_sks, 1) == 1);
+        CHECK(m_recs[0] == &m_r[0] && m_recs[1] == &m_r[1] && m_recs[2] == &m_r[2]);
+
+        m_inp[0] = &pk_in1;
+        m_inp[1] = &pk_in2;
+        CHECK(secp521r1_silentpayments_recipient_prevouts_summary_create(ctx, &m_ps, outpoint, m_inp, 2) == 1);
+        for (mi = 0; mi < 3; mi++) {
+            m_tx[mi] = &m_o[mi];
+            m_fos[mi] = &m_fo[mi];
+        }
+
+        /* Scan key 1 finds outputs 0 and 2 (k = 0 and k = 1). */
+        CHECK(secp521r1_silentpayments_recipient_scan_outputs(ctx, m_fos, &m_nf, m_tx, 3, scan_sk, &m_ps, &spend_pk, NULL, NULL) == 1);
+        CHECK(m_nf == 2);
+        CHECK(secp521r1_ec_pubkey_cmp(ctx, &m_fo[0].output, &m_o[0]) == 0);
+        CHECK(secp521r1_ec_pubkey_cmp(ctx, &m_fo[1].output, &m_o[2]) == 0);
+        for (mi = 0; mi < 2; mi++) {
+            memcpy(m_sp, spend_sk, 66);
+            CHECK(secp521r1_ec_seckey_tweak_add(ctx, m_sp, m_fo[mi].tweak) == 1);
+            CHECK(secp521r1_ec_pubkey_create(ctx, &m_chk, m_sp) == 1);
+            CHECK(secp521r1_ec_pubkey_cmp(ctx, &m_chk, &m_fo[mi].output) == 0);
+        }
+
+        /* Scan key 2 finds output 1 at k = 0 (counter restarted for the new scan key). */
+        m_nf = 0;
+        CHECK(secp521r1_silentpayments_recipient_scan_outputs(ctx, m_fos, &m_nf, m_tx, 3, m_scan_sk2, &m_ps, &m_spend_pk2, NULL, NULL) == 1);
+        CHECK(m_nf == 1);
+        CHECK(secp521r1_ec_pubkey_cmp(ctx, &m_fo[0].output, &m_o[1]) == 0);
+        memcpy(m_sp, m_spend_sk2, 66);
+        CHECK(secp521r1_ec_seckey_tweak_add(ctx, m_sp, m_fo[0].tweak) == 1);
+        CHECK(secp521r1_ec_pubkey_create(ctx, &m_chk, m_sp) == 1);
+        CHECK(secp521r1_ec_pubkey_cmp(ctx, &m_chk, &m_fo[0].output) == 0);
+    }
+
     /* Sender creates 2 outputs: one unlabeled, one labeled, using 1 seckey + 1 keypair */
     r0.scan_pubkey = scan_pk; r0.spend_pubkey = spend_pk; r0.index = 0;
     r1.scan_pubkey = scan_pk; r1.spend_pubkey = labeled_spend_pk; r1.index = 1;
