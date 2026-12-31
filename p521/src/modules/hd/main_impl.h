@@ -22,6 +22,15 @@
 static const unsigned char p521_hd_header_priv[7] = { 'P', '5', '2', '1', 0x04, 0x01, 0x00 };
 static const unsigned char p521_hd_header_pub[7]  = { 'P', '5', '2', '1', 0x04, 0x01, 0x01 };
 
+/* Best-effort compiler barrier for secret scalars: forces the object to live in
+ * memory and prevents the compiler from reusing earlier loads of it across the
+ * barrier, so copies are not left in unwiped spill slots. */
+#if defined(__GNUC__) || defined(__clang__)
+# define P521_HD_SECRET_BARRIER(ptr) __asm__ __volatile__("" : : "r"(ptr) : "memory")
+#else
+# define P521_HD_SECRET_BARRIER(ptr) do { (void)(ptr); } while (0)
+#endif
+
 static void p521_hd_key_id_ge(unsigned char *out32, p521_ge *pk) {
     unsigned char pk_enc[66];
     p521_shake256 st;
@@ -182,6 +191,7 @@ int secp521r1_hd_derive_priv(const secp521r1_context *ctx, secp521r1_hd_xpriv *c
      * chain code and child metadata advance); only a zero child key is invalid. */
     p521_scalar_set_b66_wide(&t, stream);
     p521_scalar_add(&child_d, &d, &t);
+    P521_HD_SECRET_BARRIER(&child_d);
     ok = (int)(!p521_scalar_is_zero(&child_d));
     secp521r1_declassify(ctx, &ok, sizeof(ok));
     if (ok) {
@@ -196,6 +206,7 @@ int secp521r1_hd_derive_priv(const secp521r1_context *ctx, secp521r1_hd_xpriv *c
         memset(child, 0, sizeof(*child));
     }
 
+    P521_HD_SECRET_BARRIER(&child_d);
     secp256k1_memclear_explicit(&out, sizeof(out));
     p521_scalar_clear(&d);
     p521_scalar_clear(&t);
