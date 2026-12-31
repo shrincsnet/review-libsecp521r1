@@ -8,7 +8,8 @@ Roasbeef `libp521/v4` length-framed SHAKE256 domain separation.
 
 All Silent Payments scalar hashes use `libp521/v4` SHAKE256 `D(66, tag, ...)`
 with top 7 bits masked (`h[0] &= 0x01`) and strict rejection if `0` or `>= n`
-(rejection probability $(2^{521} - n) / 2^{521} < 2^{-260}$):
+(rejection probability $(2^{521} - n + 1) / 2^{521} < 2^{-260}$, since both `0` and the
+$2^{521} - n$ values `>= n` are rejected):
 
 - **Input hash (`"sp/inputs"`):** `[outpoint_smallest36, packed66(A_sum)]`
 - **Output tweak (`"sp/sharedsecret"`):** `[packed66(ecdh_shared_point), be32(k)]`
@@ -33,3 +34,8 @@ with top 7 bits masked (`h[0] &= 0x01`) and strict rejection if `0` or `>= n`
   is explicitly declassified before `eckey_pubkey_tweak_add` (variable-time `ecmult`)
   because matching outputs are already branched on by the scanner; deployments that
   require hiding `t_k` from a local timing observer should treat scanning as sensitive.
+- **Sender early exit on invalid keys:** `secp521r1_silentpayments_sender_create_outputs`
+  loads secret keys first and then keypairs, and stops at the first invalid entry. Later
+  entries and output creation are skipped, and the function returns `0` without reporting
+  which entry was invalid. The work done before failing depends on the position of the
+  invalid entry, so that position may be observable through timing.
