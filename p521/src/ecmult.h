@@ -23,7 +23,9 @@ static void p521_ecmult_verify_antipa(p521_gej *r,
 
 typedef int (p521_ecmult_multi_callback)(p521_scalar *sc, p521_ge *pt, size_t idx, void *data);
 
-/* Multi-multiply: r = inp_g_sc * G + sum_{i=0}^{n-1} sc_i * pt_i (variable time). */
+/* Multi-multiply: r = inp_g_sc * G + sum_{i=0}^{n-1} sc_i * pt_i (variable time).
+ * inp_g_sc is read before any callback invocation, so the callback may safely
+ * modify the memory it points to. */
 static int p521_ecmult_multi_var(const secp256k1_callback *error_callback, secp256k1_scratch *scratch, p521_gej *r, const p521_scalar *inp_g_sc, p521_ecmult_multi_callback cb, void *cbdata, size_t n);
 
 #endif /* P521_ECMULT_H */
