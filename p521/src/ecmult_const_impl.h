@@ -49,8 +49,8 @@ static void p521_ecmult_const_table_get(p521_ge *r, const p521_ge *pre, unsigned
 
     p521_ge_set_xy(r, &pre[0].x, &pre[0].y);
     for (m = 1; m < (unsigned int)P521_CONST_TABLE_SIZE; m++) {
-        p521_fe_cmov(&r->x, &pre[m].x, (int)(m == index));
-        p521_fe_cmov(&r->y, &pre[m].y, (int)(m == index));
+        p521_fe_cmov(&r->x, &pre[m].x, (int)(m == index) & 1);
+        p521_fe_cmov(&r->y, &pre[m].y, (int)(m == index) & 1);
     }
     p521_fe_negate(&neg_y, &r->y, 1);
     p521_fe_cmov(&r->y, &neg_y, (int)negative);

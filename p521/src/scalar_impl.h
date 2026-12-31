@@ -517,7 +517,7 @@ static int p521_scalar_is_high(const p521_scalar *a) {
         uint64_t dummy;
         p521_u64_subb(&dummy, &borrow, p521_sc_half_n[i], a->d[i], borrow);
     }
-    return (int)borrow;
+    return (int)(borrow & 1U);
 }
 
 static void p521_scalar_negate(p521_scalar *r, const p521_scalar *a) {
@@ -554,7 +554,7 @@ static int p521_scalar_eq(const p521_scalar *a, const p521_scalar *b) {
 
 static void p521_scalar_cmov(p521_scalar *r, const p521_scalar *a, int flag) {
     uint64_t mask0, mask1;
-    volatile int vflag = flag;
+    volatile int vflag = flag & 1;
     int i;
     VERIFY_CHECK(flag == 0 || flag == 1);
     P521_SCALAR_VERIFY(a);

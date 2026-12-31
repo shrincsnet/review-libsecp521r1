@@ -338,7 +338,7 @@ SECP256K1_INLINE static void p521_fe_impl_sqr(p521_fe *r, const p521_fe *a) {
 
 static SECP256K1_INLINE void p521_fe_impl_cmov(p521_fe *r, const p521_fe *a, int flag) {
     uint64_t mask0, mask1;
-    volatile int vflag = flag;
+    volatile int vflag = flag & 1;
     int i;
     SECP256K1_CHECKMEM_CHECK_VERIFY(r->n, sizeof(r->n));
     mask0 = (uint64_t)vflag + ~((uint64_t)0);
