@@ -110,12 +110,15 @@ static void p521_scalar_set_b64_ecdsa(p521_scalar *r, const unsigned char *b) {
 }
 
 static void p521_scalar_get_b66(unsigned char *bin, const p521_scalar *a) {
+    uint32_t v;
     P521_SCALAR_VERIFY(a);
+    /* Read the scalar first: the caller's buffer may overlap it. */
+    v = *a;
     memset(bin, 0, 66);
-    bin[62] = (unsigned char)((*a) >> 24);
-    bin[63] = (unsigned char)((*a) >> 16);
-    bin[64] = (unsigned char)((*a) >> 8);
-    bin[65] = (unsigned char)(*a);
+    bin[62] = (unsigned char)(v >> 24);
+    bin[63] = (unsigned char)(v >> 16);
+    bin[64] = (unsigned char)(v >> 8);
+    bin[65] = (unsigned char)v;
 }
 
 SECP256K1_INLINE static int p521_scalar_is_zero(const p521_scalar *a) {

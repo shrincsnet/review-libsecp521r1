@@ -77,11 +77,21 @@ static void ex_test_scalar(void) {
         p521_scalar sa, neg, half, inv, tmp;
         unsigned char buf[66];
         int over = -1;
+        union { unsigned char b[66]; p521_scalar s; } alias;
 
         p521_scalar_set_int(&sa, (unsigned int)a);
         p521_scalar_get_b66(buf, &sa);
         p521_scalar_set_b66(&tmp, buf, &over);
         CHECK_EX(over == 0 && p521_scalar_eq(&tmp, &sa), "ex scalar bytes rt", a);
+
+        /* Serialize in place: the scalar lives inside the output buffer. */
+        memset(alias.b, 0, sizeof(alias.b));
+        alias.s = sa;
+        p521_scalar_get_b66(alias.b, &alias.s);
+        CHECK_EX(memcmp(alias.b, buf, 66) == 0, "ex scalar get_b66 aliased bytes", a);
+        over = -1;
+        p521_scalar_set_b66(&tmp, alias.b, &over);
+        CHECK_EX(over == 0 && p521_scalar_eq(&tmp, &sa), "ex scalar get_b66 aliased rt", a);
         CHECK_EX(p521_scalar_is_zero(&sa) == (a == 0), "ex scalar is_zero", a);
         CHECK_EX(p521_scalar_is_one(&sa) == (a == 1), "ex scalar is_one", a);
         CHECK_EX(p521_scalar_is_high(&sa) == (a > EXHAUSTIVE_TEST_ORDER / 2), "ex scalar is_high", a);
