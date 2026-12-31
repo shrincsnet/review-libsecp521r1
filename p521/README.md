@@ -80,7 +80,7 @@ All 10 public C89/C++ headers live in `p521/include/`:
 cd p521
 make check                    # core, Wycheproof (542+662), RFC 6979, Roasbeef (57), exhaustive, link, exports
 make check-exhaustive-orders  # true EXHAUSTIVE_TEST_ORDER={7,17,61} on genuine a=-3 curves over F_(2^521-1)
-make check-fuzz               # standalone ASan/UBSan fuzzer (4000 inputs across all 8 harnesses)
+make check-fuzz               # standalone ASan/UBSan fuzzer (4000 inputs across all 8 harnesses; inputs are shaped to pass the Schnorr, recovery and HD parsers)
 make check-ctime              # Valgrind constant-time checks across core + all 8 modules
 make bench                    # run tests, then apples-to-apples verify_bench & fe_bench vs libsecp256k1
 bash ci/check_repro.sh        # verify SHA-256 vectors + bit-for-bit generator & table reproducibility

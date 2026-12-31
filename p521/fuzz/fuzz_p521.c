@@ -287,6 +287,18 @@ int main(void) {
     uint8_t buf[256];
     uint64_t s = 0x9e3779b97f4a7c15ULL;
     int iter, i;
+    unsigned char sk[66], pk66[66];
+    size_t pk66len = 66;
+    secp521r1_pubkey seed_pk;
+    static const unsigned char hdr_priv[7] = { 'P', '5', '2', '1', 0x04, 0x01, 0x00 };
+    static const unsigned char hdr_pub[7]  = { 'P', '5', '2', '1', 0x04, 0x01, 0x01 };
+
+    /* A valid packed66 public key (the generator) used to get past parsers. */
+    fuzz_init();
+    memset(sk, 0, sizeof(sk));
+    sk[65] = 1;
+    FUZZ_CHECK(secp521r1_ec_pubkey_create(fuzz_ctx, &seed_pk, sk) == 1);
+    FUZZ_CHECK(secp521r1_ec_pubkey_serialize(fuzz_ctx, pk66, &pk66len, &seed_pk, SECP521R1_EC_PACKED) == 1);
 
     for (iter = 0; iter < 4000; iter++) {
         size_t n;
@@ -302,6 +314,25 @@ int main(void) {
             memset(buf + 1, 0, n - 1);
         } else if ((iter & 31) == 1 && n >= 3) {
             buf[1] = 0x30; buf[2] = 0x81;
+        }
+        /* Shape some inputs so they pass the parser gating their harness. */
+        if ((iter & 7) == 2 && n >= 199) {
+            /* Schnorr / adaptor: valid 66-byte public key first. */
+            memcpy(buf + 1, pk66, 66);
+        } else if ((iter & 7) == 3 && n >= 198) {
+            /* Recovery: clear the top nine bits of r and s so both are below the order. */
+            buf[2] = 0; buf[3] &= 0x7f;
+            buf[68] = 0; buf[69] &= 0x7f;
+        } else if ((iter & 7) == 4 && n >= 147) {
+            /* HD: full 7-byte header, alternating private and public keys. */
+            if (iter & 8) {
+                memcpy(buf + 1, hdr_pub, 7);
+                memcpy(buf + 81, pk66, 66);
+            } else {
+                memcpy(buf + 1, hdr_priv, 7);
+                buf[81] = 0; buf[82] &= 0x7f;
+            }
+            buf[8] = 1; /* non-zero depth: skip the zero parent/index metadata test */
         }
         LLVMFuzzerTestOneInput(buf, n);
     }
