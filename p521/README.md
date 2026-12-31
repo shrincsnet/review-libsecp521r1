@@ -72,7 +72,10 @@ All 10 public C89/C++ headers live in `p521/include/`:
 - **Zero floating-point / strict C89:** Compiles cleanly with `-std=c89
   -pedantic-errors -mgeneral-regs-only -Wall -Wextra -Werror`.
 - **Explicit stack scrubbing:** Secret temporaries and one-shot MuSig2
-  `secnonce` structs are wiped via `secp256k1_memclear_explicit`.
+  `secnonce` structs are wiped via `secp256k1_memclear_explicit`. Stack hygiene is
+  best-effort: HD private derivation additionally uses an empty `volatile` asm
+  memory barrier on the derived child scalar so the compiler does not leave
+  copies in uncleared spill slots.
 
 ## Build, Test & Benchmark
 
