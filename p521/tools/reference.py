@@ -19,7 +19,9 @@ Protocols implemented (matching Roasbeef/libp521 draft 4 packed.md):
 
 import hashlib
 import os
+import re
 import struct
+import sys
 from typing import List, Optional, Sequence, Tuple
 
 # ---- NIST P-521 (secp521r1) parameters (SEC 2 / FIPS 186-4) ----------------
@@ -488,5 +490,69 @@ def check_all() -> None:
     print("secp521r1: ALL curve, SWU, HD, Schnorr, MuSig2, and Adaptor checks MATCH Roasbeef packed66 vectors bit-for-bit!")
 
 
+# ---- Precomputed table verification (opt-in: --verify-tables) --------------
+
+def _parse_storage_table(text: str, name: str) -> List[Tuple[int, int]]:
+    """Parse a `const p521_ge_storage NAME[...] = {...}` array into (x, y) pairs."""
+    start = text.find("const p521_ge_storage " + name + "[")
+    if start < 0:
+        raise ValueError("table %s not found" % name)
+    end = text.find("const p521_ge_storage ", start + 1)
+    if end < 0:
+        end = len(text)
+    vals = []
+    for m in re.finditer(r"P521_FE_STORAGE_CONST\(([^)]*)\)", text[start:end]):
+        words = [int(w.strip().rstrip("Uu"), 16) for w in m.group(1).split(",")]
+        if len(words) != 17:
+            raise ValueError("unexpected limb count in %s" % name)
+        v = words[0]
+        for w in words[1:]:
+            v = (v << 32) | w
+        vals.append(v)
+    if len(vals) % 2:
+        raise ValueError("odd number of field elements in %s" % name)
+    return [(vals[i], vals[i + 1]) for i in range(0, len(vals), 2)]
+
+
+def _odd_multiples(base: Point, count: int) -> List[Tuple[int, int]]:
+    """[1*base, 3*base, 5*base, ...] in affine coordinates."""
+    step = point_add(base, base)
+    out = []
+    cur = base
+    for _ in range(count):
+        assert cur is not None
+        out.append(cur)
+        cur = point_add(cur, step)
+    return out
+
+
+def verify_tables(src_dir: str) -> bool:
+    """Compare the shipped p521_pre_g and p521_pre_g_261 tables with an
+    independent computation. Returns True when every entry matches."""
+    path = os.path.join(src_dir, "precomputed_ecmult.c")
+    with open(path) as f:
+        text = f.read()
+    ok = True
+    g261 = point_mul(G, 1 << 261)
+    for name, base in (("p521_pre_g", G), ("p521_pre_g_261", g261)):
+        shipped = _parse_storage_table(text, name)
+        expected = _odd_multiples(base, 2048)
+        if len(shipped) != 2048:
+            print("%s: expected 2048 entries, found %d" % (name, len(shipped)))
+            ok = False
+            continue
+        bad = [i for i in range(2048) if shipped[i] != expected[i]]
+        if bad:
+            print("%s: %d mismatching entries (first index %d)" % (name, len(bad), bad[0]))
+            ok = False
+        else:
+            print("%s: all 2048 entries match" % name)
+    return ok
+
+
 if __name__ == "__main__":
+    if len(sys.argv) > 1 and sys.argv[1] == "--verify-tables":
+        default_src = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "src")
+        src = sys.argv[2] if len(sys.argv) > 2 else default_src
+        sys.exit(0 if verify_tables(src) else 1)
     check_all()
