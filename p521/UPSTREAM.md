@@ -85,3 +85,12 @@ These files are adapted from upstream `813a75e` for NIST P-521 (`secp521r1`, $p 
 | `p521_testrand.h` | `src/testrand_impl.h` | `5d7976f16312ac1ca16d35260d5772d3cd166d50` |
 | `tests_exhaustive.c` | `src/tests_exhaustive.c` | `5c0bce184fa674f84c8480fcdfd1954e23d9a756` |
 | `ctime_tests.c` | `src/ctime_tests.c` | `c8ead130cbc9e4ee02cc807321653f8ee94f8944` |
+
+### Note on the SHA-512 and SHAKE256 rows
+
+The SHA-512 and SHAKE256 rows above name the upstream SHA-256 files so that a rebase check can detect changes to them. Those files only explain part of the adaptation:
+
+- The SHA-512 HMAC and RFC 6979 layout in `sha512_impl.h` mirrors the structure of the SHA-256 counterpart.
+- The SHAKE256 sponge itself has no upstream counterpart. The rule that writes the output length into the hashed input, and the HD master example built on it, come from Roasbeef `libp521/v4` (credited in the Credits section of `p521/README.md`), not from the SHA-256 files.
+
+When rebasing, compare the blobs listed above and also re-check the `libp521/v4` length framing and master example against `shake256_impl.h`, the HD module, and the vendored SHAKE256 vector.
