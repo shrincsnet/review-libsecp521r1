@@ -31,6 +31,7 @@ int secp521r1_schnorrsig_sign(const secp521r1_context *ctx, unsigned char *sig13
     p521_ge pk, R;
     p521_gej Rj;
     unsigned char pk_enc[66], r_enc[66], masked[66], nonce_buf[66];
+    unsigned char sig_tmp[132] = { 0 };
     p521_shake256 st;
     int ret = 1;
 
@@ -65,16 +66,20 @@ int secp521r1_schnorrsig_sign(const secp521r1_context *ctx, unsigned char *sig13
         p521_schnorr_challenge(&e, r_enc, pk_enc, msg, msglen);
         p521_scalar_mul(&s, &e, &sk);
         p521_scalar_add(&s, &s, &k);
-        memcpy(sig132, r_enc, 66);
-        p521_scalar_get_b66(sig132 + 66, &s);
-        secp521r1_declassify(ctx, sig132, 132);
+        memcpy(sig_tmp, r_enc, 66);
+        p521_scalar_get_b66(sig_tmp + 66, &s);
+        secp521r1_declassify(ctx, sig_tmp, 132);
 
-        /* Fault-attack countermeasure: verify produced signature before returning! */
+        /* Fault-attack countermeasure: verify the signature in a local buffer
+         * and only release it to the caller if verification succeeds. */
         {
             secp521r1_pubkey pk_pub;
             secp521r1_pubkey_save(&pk_pub, &pk);
             secp521r1_declassify(ctx, &pk_pub, sizeof(pk_pub));
-            ret = secp521r1_schnorrsig_verify(ctx, sig132, msg, msglen, &pk_pub);
+            ret = secp521r1_schnorrsig_verify(ctx, sig_tmp, msg, msglen, &pk_pub);
+        }
+        if (ret) {
+            memcpy(sig132, sig_tmp, 132);
         }
     }
     if (!ret) {
@@ -92,6 +97,7 @@ int secp521r1_schnorrsig_sign(const secp521r1_context *ctx, unsigned char *sig13
     secp256k1_memclear_explicit(nonce_buf, sizeof(nonce_buf));
     secp256k1_memclear_explicit(pk_enc, sizeof(pk_enc));
     secp256k1_memclear_explicit(r_enc, sizeof(r_enc));
+    secp256k1_memclear_explicit(sig_tmp, sizeof(sig_tmp));
     return ret;
 }
 
