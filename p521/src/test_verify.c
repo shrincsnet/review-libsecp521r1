@@ -28,6 +28,8 @@
 #include "testdata/wycheproof_ecdh.h"
 #include "testdata/roasbeef_vectors.h"
 
+#include "shake256_impl.h"
+
 #define CHECK(cond) do { \
     if (!(cond)) { \
         fprintf(stderr, "%s:%d: CHECK FAILED: %s\n", __FILE__, __LINE__, #cond); \
@@ -66,11 +68,49 @@ static void hex_to_bytes(unsigned char *out, const char *hex, size_t len) {
     }
 }
 
+/* SHAKE256 v4 framing: the declared output length must be bound into the
+ * transcript, so outputs for different declared lengths never share a prefix,
+ * and the same inputs always give the same bytes. Covers 16, 32 and 64 bytes. */
+static void shake256_v4_hash(unsigned char *out, size_t squeeze_len, uint64_t declared_len) {
+    p521_shake256 st;
+    const char *tag = "libp521/test/outlen";
+    p521_shake256_v4_init(&st, tag, strlen(tag), declared_len);
+    p521_shake256_v4_finish(&st, out, squeeze_len);
+}
+
+static void test_shake256_v4_out_len_framing(void) {
+    static const size_t lens[3] = { 16, 32, 64 };
+    size_t i;
+    for (i = 0; i < 3; i++) {
+        size_t n = lens[i];
+        unsigned char a[64], b[64], other[64];
+        shake256_v4_hash(a, n, (uint64_t)n);
+        shake256_v4_hash(b, n, (uint64_t)n);
+        CHECK(memcmp(a, b, n) == 0);
+        shake256_v4_hash(other, n, (uint64_t)n + 1U);
+        CHECK(memcmp(a, other, n) != 0);
+        shake256_v4_hash(other, n, 66U);
+        CHECK(memcmp(a, other, n) != 0);
+        shake256_v4_hash(other, n, 130U);
+        CHECK(memcmp(a, other, n) != 0);
+    }
+    /* Different declared lengths must not produce prefix-related outputs. */
+    {
+        unsigned char s16[16], s32[32];
+        shake256_v4_hash(s16, 16, 16U);
+        shake256_v4_hash(s32, 32, 32U);
+        CHECK(memcmp(s16, s32, 16) != 0);
+    }
+    printf("  SHAKE256 v4 output-length framing (16/32/64) PASSED.\n");
+}
+
 /* 1. Wycheproof P-521 ECDSA SHA-512 (all 542 vectors). */
 static void test_wycheproof_ecdsa(const secp521r1_context *ctx) {
     size_t i;
     size_t n = sizeof(p521_wp_ecdsa_vecs) / sizeof(p521_wp_ecdsa_vecs[0]);
     int n_valid = 0, n_invalid = 0, n_highs = 0;
+
+    test_shake256_v4_out_len_framing();
 
     for (i = 0; i < n; i++) {
         const p521_wp_ecdsa_vec *v = &p521_wp_ecdsa_vecs[i];
