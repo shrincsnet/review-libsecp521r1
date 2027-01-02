@@ -66,11 +66,52 @@ static void hex_to_bytes(unsigned char *out, const char *hex, size_t len) {
     }
 }
 
+/* 0. secp521r1_context_set_error_callback: custom callback, NULL reset, clones. */
+static void test_error_callback_setter(const secp521r1_context *ctx) {
+    int err_cnt = 0;
+    int illegal_cnt = 0;
+    unsigned char sk[66];
+    secp521r1_pubkey pk;
+    secp521r1_context *c1 = secp521r1_context_clone(ctx);
+    secp521r1_context *c2;
+
+    CHECK(c1 != NULL);
+    secp521r1_context_set_illegal_callback(c1, counting_illegal_cb, &illegal_cnt);
+    set_small_be66(sk, 0x1234U);
+
+    /* Custom callback. */
+    secp521r1_context_set_error_callback(c1, counting_illegal_cb, &err_cnt);
+    CHECK(secp521r1_ec_pubkey_create(c1, &pk, sk) == 1);
+
+    /* NULL restores the library default; the context must stay usable. */
+    secp521r1_context_set_error_callback(c1, NULL, NULL);
+    CHECK(secp521r1_ec_pubkey_create(c1, &pk, sk) == 1);
+
+    /* Set again, then clone and reset the clone independently. */
+    secp521r1_context_set_error_callback(c1, counting_illegal_cb, &err_cnt);
+    c2 = secp521r1_context_clone(c1);
+    CHECK(c2 != NULL);
+    CHECK(secp521r1_ec_pubkey_create(c2, &pk, sk) == 1);
+    secp521r1_context_set_error_callback(c2, NULL, NULL);
+    CHECK(secp521r1_ec_pubkey_create(c2, &pk, sk) == 1);
+    CHECK(secp521r1_ec_pubkey_create(c1, &pk, sk) == 1);
+
+    /* None of the above is an illegal argument, and no internal error occurred. */
+    CHECK(illegal_cnt == 0);
+    CHECK(err_cnt == 0);
+
+    secp521r1_context_destroy(c2);
+    secp521r1_context_destroy(c1);
+    printf("  error callback setter tests PASSED.\n");
+}
+
 /* 1. Wycheproof P-521 ECDSA SHA-512 (all 542 vectors). */
 static void test_wycheproof_ecdsa(const secp521r1_context *ctx) {
     size_t i;
     size_t n = sizeof(p521_wp_ecdsa_vecs) / sizeof(p521_wp_ecdsa_vecs[0]);
     int n_valid = 0, n_invalid = 0, n_highs = 0;
+
+    test_error_callback_setter(ctx);
 
     for (i = 0; i < n; i++) {
         const p521_wp_ecdsa_vec *v = &p521_wp_ecdsa_vecs[i];
