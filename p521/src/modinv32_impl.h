@@ -9,6 +9,7 @@
 
 #include "modinv32.h"
 #include "util.h"
+#include "assumptions.h"
 
 /* Generalized Bernstein-Yang modular inversion for N=30 (30-bit signed limbs,
  * P521_MODINV32_LIMBS limbs), using only 32x32->64-bit multiplication. */
