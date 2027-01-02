@@ -271,6 +271,16 @@ static void test_roasbeef_vectors(const secp521r1_context *ctx) {
         CHECK(secp521r1_schnorrsig_verify(ctx, sig132, (const unsigned char *)"libp521", 7, &pk3) == 1);
         CHECK(secp521r1_adaptor_extract(ctx, extracted, sig132, presig132, &tp_odd) == 1);
         CHECK(memcmp(extracted, p521_rv_adaptor_odd_secret, 66) == 0);
+
+        /* A mismatched adaptor point must fail and zero the whole 66-byte output. */
+        {
+            size_t zi;
+            memset(extracted, 0xa5, sizeof(extracted));
+            CHECK(secp521r1_adaptor_extract(ctx, extracted, sig132, presig132, &tp_even) == 0);
+            for (zi = 0; zi < sizeof(extracted); zi++) {
+                CHECK(extracted[zi] == 0);
+            }
+        }
     }
 
     /* 3c. MuSig2 all 4 Roasbeef transcripts (shake256, session, preprocess, tweaked) */
@@ -508,6 +518,26 @@ static void test_silentpayments(const secp521r1_context *ctx) {
 
     /* Create label m=1, parse/serialize round-trip, labeled spend pubkey */
     CHECK(secp521r1_silentpayments_recipient_label_create(ctx, &lbl, lcache.label_tweak, scan_sk, 1) == 1);
+
+    /* Failing calls with an out-of-range secret key must zero the entire output buffer. */
+    {
+        unsigned char bad_sk[66], bad_tweak[66], bad_ell[132];
+        secp521r1_silentpayments_label bad_lbl;
+        size_t zi;
+        memset(bad_sk, 0xff, sizeof(bad_sk));
+
+        memset(bad_tweak, 0xa5, sizeof(bad_tweak));
+        CHECK(secp521r1_silentpayments_recipient_label_create(ctx, &bad_lbl, bad_tweak, bad_sk, 1) == 0);
+        for (zi = 0; zi < sizeof(bad_tweak); zi++) {
+            CHECK(bad_tweak[zi] == 0);
+        }
+
+        memset(bad_ell, 0xa5, sizeof(bad_ell));
+        CHECK(secp521r1_ellsq_create(ctx, bad_ell, bad_sk, NULL) == 0);
+        for (zi = 0; zi < sizeof(bad_ell); zi++) {
+            CHECK(bad_ell[zi] == 0);
+        }
+    }
     CHECK(secp521r1_silentpayments_recipient_label_serialize(ctx, lcache.label_ser, &lbl) == 1);
     CHECK(secp521r1_silentpayments_recipient_label_parse(ctx, &lbl2, lcache.label_ser) == 1);
     CHECK(memcmp(&lbl, &lbl2, sizeof(lbl)) == 0);
