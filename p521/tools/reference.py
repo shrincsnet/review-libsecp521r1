@@ -20,6 +20,7 @@ Protocols implemented (matching Roasbeef/libp521 draft 4 packed.md):
 import hashlib
 import os
 import struct
+import sys
 from typing import List, Optional, Sequence, Tuple
 
 # ---- NIST P-521 (secp521r1) parameters (SEC 2 / FIPS 186-4) ----------------
@@ -369,6 +370,11 @@ def ellsq_decode(enc132: bytes) -> Tuple[int, int]:
 # ---- Self-check against SEC 2 + Roasbeef packed66 vectors ------------------
 
 def check_all() -> None:
+    # The checks below are plain assert statements, which Python removes when
+    # run with -O / PYTHONOPTIMIZE. Refuse to run rather than report a false pass.
+    if sys.flags.optimize:
+        raise SystemExit("reference.py: check_all relies on assert and cannot run with python -O / PYTHONOPTIMIZE")
+
     # 1. Curve checks
     assert P.bit_length() == 521 and N.bit_length() == 521
     assert P % 4 == 3
