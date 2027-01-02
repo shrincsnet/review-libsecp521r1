@@ -277,6 +277,7 @@ int secp521r1_adaptor_extract(const secp521r1_context *ctx, unsigned char *adapt
     p521_scalar s, z, t;
     p521_ge T;
     int ov1 = 0, ov2 = 0;
+    volatile int ov1_flag, ov2_flag, zero_flag;
     int ok, r_eq;
     unsigned char diff = 0;
     size_t i;
@@ -306,7 +307,12 @@ int secp521r1_adaptor_extract(const secp521r1_context *ctx, unsigned char *adapt
     p521_scalar_set_b66(&z, presig132 + 66, &ov2);
     p521_scalar_negate(&z, &z);
     p521_scalar_add(&t, &s, &z);
-    ok = (int)(!ov1) & (int)(!ov2) & (int)(!p521_scalar_is_zero(&t));
+    /* Go through volatile ints and use (1 ^ flag) rather than !flag so the compiler
+     * cannot turn this conjunction into a conditional jump on targets without CMOV. */
+    ov1_flag = ov1;
+    ov2_flag = ov2;
+    zero_flag = p521_scalar_is_zero(&t);
+    ok = (int)((1 ^ ov1_flag) & (1 ^ ov2_flag) & (1 ^ zero_flag));
 
     if (adaptor_point != NULL) {
         p521_ge check_T;
