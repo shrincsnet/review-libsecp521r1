@@ -107,6 +107,102 @@ static void test_wycheproof_ecdsa(const secp521r1_context *ctx) {
            n_valid, n_highs, n_invalid);
 }
 
+/* Public-key boundary tests: invalid opaque keys, combine argument checks,
+ * combining identical keys, and parsing from a partly overlapping input. */
+static void test_pubkey_api_boundaries(const secp521r1_context *ctx) {
+    unsigned char sk[66], sk_dbl[66], two[66], ser[133], zero[sizeof(secp521r1_pubkey)];
+    secp521r1_pubkey pk, bad, out, dbl, expect;
+    const secp521r1_pubkey *pks[2];
+    secp521r1_context *tmp = secp521r1_context_clone(ctx);
+    int illegal = 0;
+    size_t len, i;
+
+    CHECK(tmp != NULL);
+    secp521r1_context_set_illegal_callback(tmp, counting_illegal_cb, &illegal);
+    memset(zero, 0, sizeof(zero));
+
+    set_small_be66(sk, 0x1234567U);
+    set_small_be66(sk_dbl, 0x2468aceU);
+    set_small_be66(two, 2);
+    CHECK(secp521r1_ec_pubkey_create(ctx, &pk, sk) == 1);
+
+    /* Off-curve, out-of-range x and out-of-range y keys must be rejected on load. */
+    for (i = 0; i < 3; i++) {
+        bad = pk;
+        if (i == 0) bad.data[10] ^= 0x55;
+        else if (i == 1) bad.data[0] |= 0x02;
+        else bad.data[66] |= 0x02;
+        illegal = 0;
+        len = sizeof(ser);
+        CHECK(secp521r1_ec_pubkey_serialize(tmp, ser, &len, &bad, SECP521R1_EC_UNCOMPRESSED) == 0);
+        CHECK(illegal == 1);
+        CHECK(len == 0);
+    }
+
+    /* combine with n = 0: callback fires once, returns 0, output is zeroed. */
+    pks[0] = &pk;
+    pks[1] = &pk;
+    memset(&out, 0xff, sizeof(out));
+    illegal = 0;
+    CHECK(secp521r1_ec_pubkey_combine(tmp, &out, pks, 0) == 0);
+    CHECK(illegal == 1);
+    CHECK(memcmp(&out, zero, sizeof(zero)) == 0);
+
+    /* combine with a NULL entry at index 1. */
+    pks[1] = NULL;
+    memset(&out, 0xff, sizeof(out));
+    illegal = 0;
+    CHECK(secp521r1_ec_pubkey_combine(tmp, &out, pks, 2) == 0);
+    CHECK(illegal == 1);
+    CHECK(memcmp(&out, zero, sizeof(zero)) == 0);
+    secp521r1_context_destroy(tmp);
+
+    /* Combining the same key twice must equal doubling it. */
+    pks[0] = &pk;
+    pks[1] = &pk;
+    CHECK(secp521r1_ec_pubkey_combine(ctx, &out, pks, 2) == 1);
+    dbl = pk;
+    CHECK(secp521r1_ec_pubkey_tweak_mul(ctx, &dbl, two) == 1);
+    CHECK(secp521r1_ec_pubkey_cmp(ctx, &out, &dbl) == 0);
+    CHECK(secp521r1_ec_pubkey_create(ctx, &expect, sk_dbl) == 1);
+    CHECK(secp521r1_ec_pubkey_cmp(ctx, &out, &expect) == 0);
+
+    /* Parsing from an input that partly overlaps the output object. */
+    {
+        struct {
+            unsigned char before[140];
+            secp521r1_pubkey obj;
+        } ov;
+        unsigned char *base = (unsigned char *)&ov.obj;
+        unsigned char *in;
+        secp521r1_pubkey ref;
+        unsigned char packed[66];
+
+        /* 66-byte packed input starting one byte before the key object. */
+        len = sizeof(packed);
+        CHECK(secp521r1_ec_pubkey_serialize(ctx, packed, &len, &pk, SECP521R1_EC_PACKED) == 1);
+        CHECK(len == 66);
+        CHECK(secp521r1_ec_pubkey_parse(ctx, &ref, packed, 66) == 1);
+        in = base - 1;
+        memcpy(in, packed, 66);
+        CHECK(secp521r1_ec_pubkey_parse(ctx, &ov.obj, in, 66) == 1);
+        CHECK(memcmp(&ov.obj, &ref, sizeof(ref)) == 0);
+        CHECK(secp521r1_ec_pubkey_cmp(ctx, &ov.obj, &pk) == 0);
+
+        /* 133-byte uncompressed input whose last byte is the output's first byte. */
+        len = sizeof(ser);
+        CHECK(secp521r1_ec_pubkey_serialize(ctx, ser, &len, &pk, SECP521R1_EC_UNCOMPRESSED) == 1);
+        CHECK(len == 133);
+        CHECK(secp521r1_ec_pubkey_parse(ctx, &ref, ser, 133) == 1);
+        in = base - 132;
+        memcpy(in, ser, 133);
+        CHECK(secp521r1_ec_pubkey_parse(ctx, &ov.obj, in, 133) == 1);
+        CHECK(memcmp(&ov.obj, &ref, sizeof(ref)) == 0);
+        CHECK(secp521r1_ec_pubkey_cmp(ctx, &ov.obj, &pk) == 0);
+    }
+    printf("  Pubkey load/combine/parse boundary tests PASSED.\n");
+}
+
 static int ecdh_raw_x66_cb(unsigned char *out, const unsigned char *x66, const unsigned char *y66, void *data) {
     (void)y66;
     (void)data;
@@ -157,6 +253,7 @@ static void test_wycheproof_ecdh(const secp521r1_context *ctx) {
         CHECK(memcmp(sh1, s1, 32) != 0);
     }
     printf("  Wycheproof ECDH: %d valid, %d invalid PASSED.\n", n_valid, n_invalid);
+    test_pubkey_api_boundaries(ctx);
 }
 
 /* 3. Roasbeef libp521/v4 packed66 vectors (HD + Schnorr + Adaptor + MuSig2 x 4). */
