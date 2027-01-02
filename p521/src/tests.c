@@ -3,6 +3,7 @@
  * file COPYING or https://www.opensource.org/licenses/mit-license.php.*
  ***********************************************************************/
 
+#include <limits.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -649,7 +650,13 @@ int main(int argc, char **argv) {
     unsigned char seed[16] = { 0x52, 0x10, 0xca, 0xfe, 0xba, 0xbe, 0x13, 0x37,
                                0x01, 0x23, 0x45, 0x67, 0x89, 0xab, 0xcd, 0xef };
     if (argc > 1) {
-        g_count = atoi(argv[1]);
+        long requested = strtol(argv[1], NULL, 10);
+        /* The randomized loops use 8 * g_count as an int bound, so larger counts would overflow. */
+        if (requested > (long)(INT_MAX / 8)) {
+            fprintf(stderr, "error: iteration count too large (maximum is %d)\n", INT_MAX / 8);
+            return 1;
+        }
+        g_count = (int)requested;
         if (g_count < 1) g_count = 1;
     }
     p521_testrand_seed(seed);
