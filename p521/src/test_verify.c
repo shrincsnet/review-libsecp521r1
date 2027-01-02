@@ -475,6 +475,152 @@ static const unsigned char *sp_test_lookup(const unsigned char *label66, const v
     return NULL;
 }
 
+static void sp_test_make_pk(const secp521r1_context *ctx, secp521r1_pubkey *pk, unsigned int v) {
+    unsigned char sk[66];
+    set_small_be66(sk, v);
+    CHECK(secp521r1_ec_pubkey_create(ctx, pk, sk) == 1);
+}
+
+/* Two scan keys in one transaction, zero-match scans and labeled no-match exits. */
+static void test_silentpayments_scan_isolation(const secp521r1_context *ctx) {
+    unsigned char sk_in[66], scan_a[66], scan_b[66], scan_c[66], outpoint[36];
+    secp521r1_pubkey pk_in, spend_a, spend_b, spend_c, labeled_a, out0, out1;
+    secp521r1_pubkey *outs[2];
+    secp521r1_silentpayments_label lbl;
+    sp_label_entry lcache;
+    secp521r1_silentpayments_recipient r0, r1;
+    const secp521r1_silentpayments_recipient *recs[2];
+    const unsigned char *sks[1];
+    secp521r1_silentpayments_prevouts_summary ps;
+    const secp521r1_pubkey *inp_pks[1];
+    const secp521r1_pubkey *tx_outs[2];
+    const secp521r1_pubkey *tx_rev[2];
+    secp521r1_silentpayments_found_output fo0, fo1;
+    secp521r1_silentpayments_found_output *fos[2];
+    uint32_t n_found;
+
+    set_small_be66(sk_in, 0x11111U);
+    set_small_be66(scan_a, 0x33333U);
+    set_small_be66(scan_b, 0x55555U);
+    set_small_be66(scan_c, 0x66666U);
+    memset(outpoint, 0xcd, sizeof(outpoint));
+    CHECK(secp521r1_ec_pubkey_create(ctx, &pk_in, sk_in) == 1);
+    sp_test_make_pk(ctx, &spend_a, 0x44444U);
+    sp_test_make_pk(ctx, &spend_b, 0x77777U);
+    sp_test_make_pk(ctx, &spend_c, 0x88888U);
+    sp_test_make_pk(ctx, &r0.scan_pubkey, 0x33333U);
+    sp_test_make_pk(ctx, &r1.scan_pubkey, 0x55555U);
+
+    CHECK(secp521r1_silentpayments_recipient_label_create(ctx, &lbl, lcache.label_tweak, scan_a, 1) == 1);
+    CHECK(secp521r1_silentpayments_recipient_label_serialize(ctx, lcache.label_ser, &lbl) == 1);
+    CHECK(secp521r1_silentpayments_recipient_create_labeled_spend_pubkey(ctx, &labeled_a, &spend_a, &lbl) == 1);
+
+    r0.spend_pubkey = labeled_a; r0.index = 0;
+    r1.spend_pubkey = spend_b; r1.index = 1;
+    recs[0] = &r0; recs[1] = &r1;
+    outs[0] = &out0; outs[1] = &out1;
+    sks[0] = sk_in;
+    CHECK(secp521r1_silentpayments_sender_create_outputs(ctx, outs, recs, 2, outpoint, NULL, 0, sks, 1) == 1);
+    CHECK(recs[0] == &r0 && recs[1] == &r1);
+
+    inp_pks[0] = &pk_in;
+    CHECK(secp521r1_silentpayments_recipient_prevouts_summary_create(ctx, &ps, outpoint, inp_pks, 1) == 1);
+    tx_outs[0] = &out0; tx_outs[1] = &out1;
+    tx_rev[0] = &out1; tx_rev[1] = &out0;
+    fos[0] = &fo0; fos[1] = &fo1;
+
+    /* Scan key A with label lookup: exactly the labeled output. */
+    n_found = 99;
+    CHECK(secp521r1_silentpayments_recipient_scan_outputs(ctx, fos, &n_found, tx_outs, 2, scan_a, &ps, &spend_a, sp_test_lookup, &lcache) == 1);
+    CHECK(n_found == 1);
+    CHECK(fo0.found_with_label == 1);
+    CHECK(secp521r1_ec_pubkey_cmp(ctx, &fo0.output, &out0) == 0);
+
+    /* Scan key A without label lookup: labeled output is invisible, zero matches. */
+    n_found = 99;
+    CHECK(secp521r1_silentpayments_recipient_scan_outputs(ctx, fos, &n_found, tx_outs, 2, scan_a, &ps, &spend_a, NULL, NULL) == 1);
+    CHECK(n_found == 0);
+
+    /* Scan key B with label lookup active (no matching label): exactly its own output. */
+    n_found = 99;
+    CHECK(secp521r1_silentpayments_recipient_scan_outputs(ctx, fos, &n_found, tx_outs, 2, scan_b, &ps, &spend_b, sp_test_lookup, &lcache) == 1);
+    CHECK(n_found == 1);
+    CHECK(fo0.found_with_label == 0);
+    CHECK(secp521r1_ec_pubkey_cmp(ctx, &fo0.output, &out1) == 0);
+
+    /* Same with the transaction outputs in reverse order. */
+    n_found = 99;
+    CHECK(secp521r1_silentpayments_recipient_scan_outputs(ctx, fos, &n_found, tx_rev, 2, scan_b, &ps, &spend_b, sp_test_lookup, &lcache) == 1);
+    CHECK(n_found == 1);
+    CHECK(secp521r1_ec_pubkey_cmp(ctx, &fo0.output, &out1) == 0);
+
+    /* Unrelated scan key C: valid scan, zero matches, with and without lookup. */
+    n_found = 99;
+    CHECK(secp521r1_silentpayments_recipient_scan_outputs(ctx, fos, &n_found, tx_outs, 2, scan_c, &ps, &spend_c, sp_test_lookup, &lcache) == 1);
+    CHECK(n_found == 0);
+    n_found = 99;
+    CHECK(secp521r1_silentpayments_recipient_scan_outputs(ctx, fos, &n_found, tx_outs, 2, scan_c, &ps, &spend_c, NULL, NULL) == 1);
+    CHECK(n_found == 0);
+}
+
+/* Sender secret keys that sum to zero modulo the group order must be rejected. */
+static void test_silentpayments_sender_zero_sum(const secp521r1_context *ctx) {
+    unsigned char one[66], nm1[66], outpoint[36];
+    secp521r1_keypair kp_one, kp_nm1;
+    const secp521r1_keypair *kps[1];
+    const unsigned char *sks[1];
+    secp521r1_silentpayments_recipient r0, r1;
+    const secp521r1_silentpayments_recipient *recs[2];
+    secp521r1_pubkey out0, out1, zero_pk;
+    secp521r1_pubkey *outs[2];
+    const unsigned char *sks2[2];
+
+    /* n - 1 for P-521 */
+    hex_to_bytes(nm1,
+        "01ff"
+        "ffffffffffffffffffffffffffffffffffffffffffffffffffffffff"
+        "fffffffa51868783bf2f966b7fcc0148f709a5d03bb5c9b8899c47aebb6fb71e91386408",
+        66);
+    set_small_be66(one, 1);
+    memset(outpoint, 0xef, sizeof(outpoint));
+    memset(&zero_pk, 0, sizeof(zero_pk));
+    CHECK(secp521r1_ec_seckey_verify(ctx, nm1) == 1);
+    CHECK(secp521r1_keypair_create(ctx, &kp_one, one) == 1);
+    CHECK(secp521r1_keypair_create(ctx, &kp_nm1, nm1) == 1);
+
+    sp_test_make_pk(ctx, &r0.scan_pubkey, 0x33333U);
+    sp_test_make_pk(ctx, &r0.spend_pubkey, 0x44444U);
+    sp_test_make_pk(ctx, &r1.scan_pubkey, 0x55555U);
+    sp_test_make_pk(ctx, &r1.spend_pubkey, 0x77777U);
+    r0.index = 0; r1.index = 1;
+    recs[0] = &r0; recs[1] = &r1;
+    outs[0] = &out0; outs[1] = &out1;
+
+    /* Two seckeys: 1 + (n - 1) == 0 */
+    sks2[0] = one; sks2[1] = nm1;
+    memset(&out0, 0xaa, sizeof(out0)); memset(&out1, 0xaa, sizeof(out1));
+    CHECK(secp521r1_silentpayments_sender_create_outputs(ctx, outs, recs, 2, outpoint, NULL, 0, sks2, 2) == 0);
+    CHECK(memcmp(&out0, &zero_pk, sizeof(zero_pk)) == 0);
+    CHECK(memcmp(&out1, &zero_pk, sizeof(zero_pk)) == 0);
+    CHECK(recs[0] == &r0 && recs[1] == &r1);
+
+    /* Seckey (n - 1) plus keypair(1) */
+    sks[0] = nm1; kps[0] = &kp_one;
+    memset(&out0, 0xaa, sizeof(out0)); memset(&out1, 0xaa, sizeof(out1));
+    CHECK(secp521r1_silentpayments_sender_create_outputs(ctx, outs, recs, 2, outpoint, kps, 1, sks, 1) == 0);
+    CHECK(memcmp(&out0, &zero_pk, sizeof(zero_pk)) == 0);
+    CHECK(memcmp(&out1, &zero_pk, sizeof(zero_pk)) == 0);
+    CHECK(recs[0] == &r0 && recs[1] == &r1);
+
+    /* Order-swapped: seckey 1 plus keypair(n - 1) */
+    sks[0] = one; kps[0] = &kp_nm1;
+    memset(&out0, 0xaa, sizeof(out0)); memset(&out1, 0xaa, sizeof(out1));
+    CHECK(secp521r1_silentpayments_sender_create_outputs(ctx, outs, recs, 2, outpoint, kps, 1, sks, 1) == 0);
+    CHECK(memcmp(&out0, &zero_pk, sizeof(zero_pk)) == 0);
+    CHECK(memcmp(&out1, &zero_pk, sizeof(zero_pk)) == 0);
+    CHECK(recs[0] == &r0 && recs[1] == &r1);
+}
+
 static void test_silentpayments(const secp521r1_context *ctx) {
     unsigned char sk_in1[66], sk_in2[66], scan_sk[66], spend_sk[66], outpoint[36];
     secp521r1_pubkey pk_in1, pk_in2, scan_pk, spend_pk, labeled_spend_pk;
@@ -493,6 +639,9 @@ static void test_silentpayments(const secp521r1_context *ctx) {
     secp521r1_silentpayments_found_output fo0, fo1;
     secp521r1_silentpayments_found_output *fos[2];
     uint32_t n_found = 0;
+
+    test_silentpayments_scan_isolation(ctx);
+    test_silentpayments_sender_zero_sum(ctx);
 
     set_small_be66(sk_in1, 0x11111U);
     set_small_be66(sk_in2, 0x22222U);
