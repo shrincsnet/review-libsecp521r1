@@ -40,6 +40,14 @@ static void p521_fe_impl_get_bounds(p521_fe *r, int m) {
     r->n[8] = P521_FE_TOPM * (uint64_t)(2 * m);
 }
 
+/* Returns 1 if a == b, else 0, using only arithmetic (no comparison operators),
+ * so compilers on targets with multi-word compares cannot emit branches on the inputs. */
+SECP256K1_INLINE static uint64_t p521_fe_impl_eq64_ct(uint64_t a, uint64_t b) {
+    uint64_t d = a ^ b;
+    uint64_t f = (uint64_t)(uint32_t)(d | (d >> 32));
+    return (f - 1) >> 63;
+}
+
 static void p521_fe_impl_normalize(p521_fe *r) {
     uint64_t t0 = r->n[0], t1 = r->n[1], t2 = r->n[2], t3 = r->n[3], t4 = r->n[4];
     uint64_t t5 = r->n[5], t6 = r->n[6], t7 = r->n[7], t8 = r->n[8];
@@ -61,7 +69,7 @@ static void p521_fe_impl_normalize(p521_fe *r) {
     VERIFY_CHECK((t8 >> 58) == 0);
 
     /* T >= p = 2^521 - 1 iff (t8 >> 57) != 0 OR (t8 == TOPM && m == M). */
-    x = (t8 >> 57) | (uint64_t)((int)(t8 == P521_FE_TOPM) & (int)(m == P521_FE_M));
+    x = (t8 >> 57) | (p521_fe_impl_eq64_ct(t8, P521_FE_TOPM) & p521_fe_impl_eq64_ct(m, P521_FE_M));
 
     /* Constant-time final reduction: T - (2^521 - 1) = (T + 1) - 2^521. */
     t0 += x;
