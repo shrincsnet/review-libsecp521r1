@@ -66,6 +66,47 @@ static void hex_to_bytes(unsigned char *out, const char *hex, size_t len) {
     }
 }
 
+/* Public pubkey parse must reject field-element boundary values (x = p, x = 2^521, y = p)
+ * in every SEC1 encoding. */
+static void test_pubkey_parse_boundaries(const secp521r1_context *ctx) {
+    unsigned char p66[66], two521[66], zero66[66], buf67[67], buf133[133];
+    const unsigned char *xs[3];
+    const unsigned char *ys[3];
+    static const unsigned char pre67[2] = { 0x02, 0x03 };
+    static const unsigned char pre133[3] = { 0x04, 0x06, 0x07 };
+    secp521r1_pubkey pk;
+    size_t i, j;
+
+    memset(p66, 0xff, sizeof(p66));
+    p66[0] = 0x01;
+    memset(two521, 0, sizeof(two521));
+    two521[0] = 0x02;
+    memset(zero66, 0, sizeof(zero66));
+
+    /* (x, y) pairs: (p, 0), (2^521, 0), (0, p) */
+    xs[0] = p66;    ys[0] = zero66;
+    xs[1] = two521; ys[1] = zero66;
+    xs[2] = zero66; ys[2] = p66;
+
+    for (i = 0; i < 2; i++) {
+        for (j = 0; j < 2; j++) {
+            buf67[0] = pre67[i];
+            memcpy(buf67 + 1, xs[j], 66);
+            memset(&pk, 0, sizeof(pk));
+            CHECK(secp521r1_ec_pubkey_parse(ctx, &pk, buf67, 67) == 0);
+        }
+    }
+    for (i = 0; i < 3; i++) {
+        for (j = 0; j < 3; j++) {
+            buf133[0] = pre133[i];
+            memcpy(buf133 + 1, xs[j], 66);
+            memcpy(buf133 + 67, ys[j], 66);
+            memset(&pk, 0, sizeof(pk));
+            CHECK(secp521r1_ec_pubkey_parse(ctx, &pk, buf133, 133) == 0);
+        }
+    }
+}
+
 /* 1. Wycheproof P-521 ECDSA SHA-512 (all 542 vectors). */
 static void test_wycheproof_ecdsa(const secp521r1_context *ctx) {
     size_t i;
@@ -156,6 +197,7 @@ static void test_wycheproof_ecdh(const secp521r1_context *ctx) {
         CHECK(memcmp(s1, s2, 64) == 0);
         CHECK(memcmp(sh1, s1, 32) != 0);
     }
+    test_pubkey_parse_boundaries(ctx);
     printf("  Wycheproof ECDH: %d valid, %d invalid PASSED.\n", n_valid, n_invalid);
 }
 
@@ -565,6 +607,49 @@ static void test_silentpayments(const secp521r1_context *ctx) {
         CHECK(secp521r1_ec_pubkey_cmp(ctx, &fo_slot.output, &out0) == 0);
         free((void *)big_tx);
         free(big_fos);
+    }
+
+    /* Failed scans and failed sender calls must clear their outputs, not just return 0. */
+    {
+        secp521r1_silentpayments_prevouts_summary tp;
+        secp521r1_silentpayments_found_output lf0, lf1, zero_fo;
+        secp521r1_silentpayments_found_output *lfos[2];
+        uint32_t nf;
+        int c;
+
+        memset(&zero_fo, 0, sizeof(zero_fo));
+        lfos[0] = &lf0; lfos[1] = &lf1;
+        for (c = 0; c < 5; c++) {
+            tp = ps;
+            if (c == 0) tp.data[0] ^= 1;                  /* bad magic */
+            else if (c == 1) tp.data[4] = 1;              /* reserved byte set */
+            else if (c == 2) tp.data[5] = 0x02;           /* x >= 2^521 */
+            else if (c == 3) memset(&tp.data[5 + 66], 0, 66); /* y == 0 */
+            else memset(&tp.data[5 + 132], 0, 66);        /* zero input hash */
+            lf0 = fo0; lf1 = fo1;
+            CHECK(memcmp(&lf0, &zero_fo, sizeof(zero_fo)) != 0);
+            nf = 7;
+            CHECK(secp521r1_silentpayments_recipient_scan_outputs(ctx, lfos, &nf, tx_outs, 2, scan_sk, &tp, &spend_pk, sp_test_lookup, &lcache) == 0);
+            CHECK(nf == 0);
+            CHECK(memcmp(&lf0, &zero_fo, sizeof(zero_fo)) == 0);
+            CHECK(memcmp(&lf1, &zero_fo, sizeof(zero_fo)) == 0);
+        }
+    }
+    {
+        unsigned char zero_sk[66];
+        const unsigned char *zsks[1];
+        secp521r1_pubkey g0, g1, zero_pk;
+        secp521r1_pubkey *gouts[2];
+
+        memset(zero_sk, 0, sizeof(zero_sk));
+        memset(&zero_pk, 0, sizeof(zero_pk));
+        zsks[0] = zero_sk;
+        g0 = out0; g1 = out1;
+        CHECK(memcmp(&g0, &zero_pk, sizeof(zero_pk)) != 0);
+        gouts[0] = &g0; gouts[1] = &g1;
+        CHECK(secp521r1_silentpayments_sender_create_outputs(ctx, gouts, recs, 2, outpoint, NULL, 0, zsks, 1) == 0);
+        CHECK(memcmp(&g0, &zero_pk, sizeof(zero_pk)) == 0);
+        CHECK(memcmp(&g1, &zero_pk, sizeof(zero_pk)) == 0);
     }
 
     /* Corrupted / tampered prevouts_summary MUST return 0 safely (no abort!). */
