@@ -279,11 +279,17 @@ int secp521r1_ec_pubkey_parse(const secp521r1_context *ctx, secp521r1_pubkey *pu
     p521_ge Q;
     VERIFY_CHECK(ctx != NULL);
     ARG_CHECK(pubkey != NULL);
-    memset(pubkey, 0, sizeof(*pubkey));
+    if (input == NULL) {
+        memset(pubkey, 0, sizeof(*pubkey));
+    }
     ARG_CHECK(input != NULL);
+    /* Finish reading the input before clearing the output, so an input that
+     * partly overlaps the output object is still parsed correctly. */
     if (!p521_eckey_pubkey_parse(&Q, input, inputlen)) {
+        memset(pubkey, 0, sizeof(*pubkey));
         return 0;
     }
+    memset(pubkey, 0, sizeof(*pubkey));
     secp521r1_pubkey_save(pubkey, &Q);
     p521_ge_clear(&Q);
     return 1;
