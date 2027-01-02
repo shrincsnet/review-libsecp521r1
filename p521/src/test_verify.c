@@ -28,6 +28,21 @@
 #include "testdata/wycheproof_ecdh.h"
 #include "testdata/roasbeef_vectors.h"
 
+/* Internal helpers, only needed to build a signature by hand with R = +-P. */
+#ifndef SECP521R1_BUILD
+# define SECP521R1_BUILD
+#endif
+#ifndef SECP256K1_BUILD
+# define SECP256K1_BUILD
+#endif
+#include "assumptions.h"
+#include "util.h"
+#include "scalar_impl.h"
+#include "shake256_impl.h"
+#ifdef CHECK
+# undef CHECK
+#endif
+
 #define CHECK(cond) do { \
     if (!(cond)) { \
         fprintf(stderr, "%s:%d: CHECK FAILED: %s\n", __FILE__, __LINE__, #cond); \
@@ -159,6 +174,55 @@ static void test_wycheproof_ecdh(const secp521r1_context *ctx) {
     printf("  Wycheproof ECDH: %d valid, %d invalid PASSED.\n", n_valid, n_invalid);
 }
 
+/* Same challenge hash the library uses: e = H(R_enc, P_enc, msg) reduced mod n. */
+static void test_schnorr_challenge(p521_scalar *e, const unsigned char *r66, const unsigned char *p66, const unsigned char *msg, size_t msglen) {
+    p521_shake256 st;
+    unsigned char buf[66];
+    p521_shake256_v4_init(&st, "schnorr/challenge", 17, 66);
+    p521_shake256_v4_write_frame(&st, r66, 66);
+    p521_shake256_v4_write_frame(&st, p66, 66);
+    p521_shake256_v4_write_frame(&st, msg, msglen);
+    p521_shake256_v4_finish(&st, buf, 66);
+    p521_scalar_set_b66_wide(e, buf);
+}
+
+/* Valid signatures whose nonce point R equals P (s = (1+e)*sk) or -P (s = (e-1)*sk). */
+static void test_schnorr_verify_nonce_is_pubkey(const secp521r1_context *ctx, const secp521r1_pubkey *pk, const unsigned char *sk66) {
+    static const unsigned char msg[7] = { 'l', 'i', 'b', 'p', '5', '2', '1' };
+    int variant;
+
+    for (variant = 0; variant < 2; variant++) {
+        secp521r1_pubkey rpk = *pk;
+        unsigned char r66[66], p66[66], sig[132];
+        size_t outlen;
+        p521_scalar e, sk, one_term, t, s;
+
+        if (variant == 1) {
+            CHECK(secp521r1_ec_pubkey_negate(ctx, &rpk) == 1);
+        }
+        outlen = 66;
+        CHECK(secp521r1_ec_pubkey_serialize(ctx, r66, &outlen, &rpk, SECP521R1_EC_PACKED) == 1);
+        outlen = 66;
+        CHECK(secp521r1_ec_pubkey_serialize(ctx, p66, &outlen, pk, SECP521R1_EC_PACKED) == 1);
+
+        test_schnorr_challenge(&e, r66, p66, msg, sizeof(msg));
+        p521_scalar_set_b66(&sk, sk66, NULL);
+        one_term = p521_scalar_one;
+        if (variant == 1) {
+            p521_scalar_negate(&one_term, &one_term);
+        }
+        (void)p521_scalar_add(&t, &e, &one_term);
+        p521_scalar_mul(&s, &t, &sk);
+
+        memcpy(sig, r66, 66);
+        p521_scalar_get_b66(sig + 66, &s);
+        CHECK(secp521r1_schnorrsig_verify(ctx, sig, msg, sizeof(msg), pk) == 1);
+
+        sig[131] ^= 1;
+        CHECK(secp521r1_schnorrsig_verify(ctx, sig, msg, sizeof(msg), pk) == 0);
+    }
+}
+
 /* 3. Roasbeef libp521/v4 packed66 vectors (HD + Schnorr + Adaptor + MuSig2 x 4). */
 static void test_roasbeef_vectors(const secp521r1_context *ctx) {
     unsigned char seed[64], sk3[66], sk5[66], out146[146], id32[32], pk66[66];
@@ -241,6 +305,9 @@ static void test_roasbeef_vectors(const secp521r1_context *ctx) {
         CHECK(secp521r1_schnorrsig_verify(secp521r1_context_static, sig132, (const unsigned char *)"libp521", 7, &pk3) == 1);
         sig132[131] ^= 1;
         CHECK(secp521r1_schnorrsig_verify(secp521r1_context_static, sig132, (const unsigned char *)"libp521", 7, &pk3) == 0);
+
+        /* Nonce point equal to P and to -P. */
+        test_schnorr_verify_nonce_is_pubkey(ctx, &pk3, sk3);
 
         /* Adaptor even (secret = 5, aux = {31: 4}, msg = "libp521") */
         memset(aux32, 0, 32); aux32[31] = 4;
