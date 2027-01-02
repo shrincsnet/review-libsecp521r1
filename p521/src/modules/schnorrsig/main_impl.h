@@ -100,20 +100,20 @@ int secp521r1_schnorrsig_verify(const secp521r1_context *ctx, const unsigned cha
     p521_scalar s, e;
     unsigned char pk_enc[66];
     int overflow = 0;
+    int ok;
 
     VERIFY_CHECK(ctx != NULL);
     ARG_CHECK(sig132 != NULL);
     ARG_CHECK(msg != NULL || msglen == 0);
     ARG_CHECK(pubkey != NULL);
 
-    if (!p521_eckey_pubkey_parse_packed(&R, sig132)) {
-        return 0;
-    }
+    /* Validate the pubkey first (and without short-circuiting) so the illegal
+     * callback fires regardless of the signature contents. */
+    ok = secp521r1_pubkey_load(ctx, &P, pubkey);
+    ok &= p521_eckey_pubkey_parse_packed(&R, sig132);
     p521_scalar_set_b66(&s, sig132 + 66, &overflow);
-    if (overflow) {
-        return 0;
-    }
-    if (!secp521r1_pubkey_load(ctx, &P, pubkey)) {
+    ok &= !overflow;
+    if (!ok) {
         return 0;
     }
 
@@ -214,6 +214,7 @@ int secp521r1_adaptor_preverify(const secp521r1_context *ctx, const unsigned cha
     p521_scalar z, e;
     unsigned char pk_enc[66];
     int overflow = 0;
+    int ok;
 
     VERIFY_CHECK(ctx != NULL);
     ARG_CHECK(presig132 != NULL);
@@ -221,15 +222,14 @@ int secp521r1_adaptor_preverify(const secp521r1_context *ctx, const unsigned cha
     ARG_CHECK(pubkey != NULL);
     ARG_CHECK(adaptor_point != NULL);
 
-    if (!p521_eckey_pubkey_parse_packed(&R, presig132)) {
-        return 0;
-    }
+    /* Validate both points first (and without short-circuiting) so the illegal
+     * callback fires regardless of the signature contents. */
+    ok = secp521r1_pubkey_load(ctx, &P, pubkey);
+    ok &= secp521r1_pubkey_load(ctx, &T, adaptor_point);
+    ok &= p521_eckey_pubkey_parse_packed(&R, presig132);
     p521_scalar_set_b66(&z, presig132 + 66, &overflow);
-    if (overflow) {
-        return 0;
-    }
-    if (!secp521r1_pubkey_load(ctx, &P, pubkey) ||
-        !secp521r1_pubkey_load(ctx, &T, adaptor_point)) {
+    ok &= !overflow;
+    if (!ok) {
         return 0;
     }
     /* Compute R - T; rejects R == T (result is infinity). */

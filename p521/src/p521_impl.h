@@ -735,7 +735,8 @@ int secp521r1_ec_pubkey_tweak_mul(const secp521r1_context *ctx, secp521r1_pubkey
     ARG_CHECK(tweak66 != NULL);
 
     p521_scalar_set_b66(&factor, tweak66, &overflow);
-    ret = !overflow && secp521r1_pubkey_load(ctx, &p, pubkey);
+    ret = secp521r1_pubkey_load(ctx, &p, pubkey);
+    ret &= !overflow;
     memset(pubkey, 0, sizeof(*pubkey));
     if (ret) {
         if (p521_eckey_pubkey_tweak_mul(&p, &factor)) {
