@@ -57,15 +57,25 @@ static SECP256K1_INLINE void p521_u64_add3(uint64_t *sum, uint64_t *cout, uint64
 
 /* Constant-time 64-bit subtract with borrow-in (0 or 1): *diff = a - b - bin, *bout in {0, 1}. */
 static SECP256K1_INLINE void p521_u64_subb(uint64_t *diff, uint64_t *bout, uint64_t a, uint64_t b, uint64_t bin) {
+    /* The borrow bits go through volatile locals so compilers cannot turn them
+     * into secret-dependent conditional branches (seen on xcore). */
+    volatile uint64_t vbin = bin;
+    volatile uint64_t vmid;
+    volatile uint64_t vout;
 #if defined(SECP256K1_WIDEMUL_INT128) && defined(SECP256K1_INT128_NATIVE)
-    secp256k1_uint128 t = (secp256k1_uint128)a - b - bin;
+    secp256k1_uint128 t = (secp256k1_uint128)a - b - vbin;
     *diff = (uint64_t)t;
-    *bout = (uint64_t)(t >> 127);
+    vout = (uint64_t)(t >> 127);
+    *bout = vout;
+    (void)vmid;
 #else
-    uint64_t lo = (a & 0xffffffffULL) - (b & 0xffffffffULL) - bin;
-    uint64_t hi = (a >> 32) - (b >> 32) - (lo >> 63);
+    uint64_t lo = (a & 0xffffffffULL) - (b & 0xffffffffULL) - vbin;
+    uint64_t hi;
+    vmid = lo >> 63;
+    hi = (a >> 32) - (b >> 32) - vmid;
     *diff = (lo & 0xffffffffULL) | (hi << 32);
-    *bout = hi >> 63;
+    vout = hi >> 63;
+    *bout = vout;
 #endif
 }
 
@@ -536,11 +546,12 @@ static void p521_scalar_negate(p521_scalar *r, const p521_scalar *a) {
 
 static int p521_scalar_cond_negate(p521_scalar *r, int flag) {
     p521_scalar neg;
+    volatile int vflag = flag;
     VERIFY_CHECK(flag == 0 || flag == 1);
     p521_scalar_negate(&neg, r);
-    p521_scalar_cmov(r, &neg, flag);
+    p521_scalar_cmov(r, &neg, vflag);
     p521_scalar_clear(&neg);
-    return 2 * (flag == 0) - 1;
+    return 1 - 2 * vflag;
 }
 
 static int p521_scalar_eq(const p521_scalar *a, const p521_scalar *b) {
